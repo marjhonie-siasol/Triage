@@ -11,17 +11,13 @@ export function App() {
   const view = new URLSearchParams(window.location.search).get("view");
 
   useEffect(() => {
-    if (view === "edge") {
-      document.body.className = "overlay-edge";
-    } else if (view === "pill") {
+    if (view === "pill") {
       document.body.className = "overlay-transparent";
     } else {
       document.body.className = "app-surface";
     }
   }, [view]);
 
-  // Solid coral recording-border strip: no content, the window itself is the border.
-  if (view === "edge") return null;
   if (view === "pill") return <RecordingPill />;
 
   return <MainApp />;
