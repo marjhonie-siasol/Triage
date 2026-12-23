@@ -1,23 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Bookmark,
-  Check,
-  Copy,
-  Download,
-  FolderOpen,
-  Pause,
-  Play,
-  Plus,
-  Repeat,
-  SkipBack,
-  SkipForward,
-  Square,
-  Trash2,
-} from "lucide-react";
 import type {
   ExportResult,
   FeedbackRange,
@@ -29,6 +12,7 @@ import { clamp, formatTime } from "../lib/format";
 import { buildAgentPrompt, exportSessionBundle } from "../lib/exporter";
 import { Timeline } from "../components/Timeline";
 import { AnnotationOverlay, type DrawTool } from "../components/AnnotationOverlay";
+import { TriageIcon } from "../components/TriageIcon";
 
 interface EditorViewProps {
   session: SessionData;
@@ -288,7 +272,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             onClick={onBack}
             className="h-8 px-2.5 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 flex items-center gap-1.5 text-sm transition-colors cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <TriageIcon name="arrow-left" size={16} />
             <span>Home</span>
           </button>
 
@@ -314,7 +298,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             onClick={handleExport}
             className="h-8 px-3.5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-60 text-slate-950 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" strokeWidth={2} />
+            <TriageIcon name="download" size={14} />
             <span>
               {exporting
                 ? `Extracting ${exporting.current}/${exporting.total}`
@@ -352,12 +336,12 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             >
               {copiedPrompt ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <TriageIcon name="check" size={14} className="text-emerald-400" />
                   <span>Prompt copied</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5" />
+                  <TriageIcon name="copy" size={14} />
                   <span>Copy AI prompt</span>
                 </>
               )}
@@ -367,7 +351,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               onClick={() => void invoke("open_in_explorer", { path: exportResult.bundleDir })}
               className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <FolderOpen className="w-3.5 h-3.5" />
+              <TriageIcon name="folder" size={14} />
               <span>Open folder</span>
             </button>
           </div>
@@ -412,7 +396,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 title="Back 1 second"
                 className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <SkipBack className="w-4 h-4" strokeWidth={1.75} />
+                <TriageIcon name="skip-back" size={16} />
               </button>
               <button
                 type="button"
@@ -421,9 +405,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center transition-colors cursor-pointer"
               >
                 {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                  <TriageIcon name="pause" size={16} />
                 ) : (
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                  <TriageIcon name="play" size={16} />
                 )}
               </button>
               <button
@@ -432,7 +416,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 title="Forward 1 second"
                 className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
               >
-                <SkipForward className="w-4 h-4" strokeWidth={1.75} />
+                <TriageIcon name="skip-forward" size={16} />
               </button>
 
               <span className="ml-2 font-mono text-xs tabular-nums text-slate-200">
@@ -460,7 +444,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                     : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
                 }`}
               >
-                <Repeat className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <TriageIcon name="repeat" size={14} />
               </button>
             </div>
 
@@ -504,7 +488,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                     : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
                 }`}
               >
-                <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <TriageIcon name="box" size={14} />
                 <span>Box</span>
               </button>
               <button
@@ -521,7 +505,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                     : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
                 }`}
               >
-                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <TriageIcon name="arrow-up-right" size={14} />
                 <span>Arrow</span>
               </button>
               <button
@@ -531,7 +515,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 title="Force-include this exact frame on export"
                 className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
               >
-                <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <TriageIcon name="bookmark" size={14} />
                 <span>Pin frame</span>
               </button>
             </div>
@@ -572,7 +556,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               }
               className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+              <TriageIcon name="plus" size={14} />
               <span>Add here</span>
             </button>
           </div>
@@ -635,7 +619,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                         title="Remove feedback range"
                         className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        <TriageIcon name="trash" size={14} />
                       </button>
                     </div>
 

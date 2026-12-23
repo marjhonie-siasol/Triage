@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Flag, Square } from "lucide-react";
+import { TriageIcon } from "../components/TriageIcon";
 import { formatTime } from "../lib/format";
 
 interface StatusPayload {
@@ -68,7 +68,7 @@ export function RecordingPill() {
               : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
           }`}
         >
-          <Flag className="w-3.5 h-3.5" strokeWidth={1.75} />
+          <TriageIcon name="flag" size={14} />
           <span className="tabular-nums">{pinCount}</span>
         </button>
 
@@ -78,7 +78,7 @@ export function RecordingPill() {
           title="Stop recording (F10)"
           className="h-7 px-2.5 rounded-lg bg-[#F43F5E] hover:bg-[#e11d48] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
         >
-          <Square className="w-3 h-3 fill-current" />
+          <TriageIcon name="stop" size={14} />
           <span>Stop</span>
         </button>
       </div>
