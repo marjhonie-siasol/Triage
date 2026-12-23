@@ -8,6 +8,10 @@ interface StartedRecording {
 }
 
 export interface RecordingHandlers {
+  /** Called immediately once MediaRecorder starts, before overlays finish initializing. */
+  onStarted?: (recorder: ActiveRecorder) => void;
+  /** Called whenever live bytes written to disk changes (starting at 0). */
+  onBytesWritten?: (bytesWritten: number) => void;
   /** The video was written to disk and its session saved. */
   onSaved: (session: SessionData) => void;
   /** Something went wrong (the recording may still have been saved). */
@@ -25,6 +29,9 @@ export interface ActiveRecorder {
 
 export interface RecordingStatus {
   elapsedMs: number;
+  bytesWritten: number;
+  /** False when the recording has stopped so a persistent pill resets cleanly. */
+  active?: boolean;
 }
 
 const RECORDER_STOP_TIMEOUT_MS = 5000;
@@ -111,17 +118,32 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
   // Grab the thumbnail while the main window is still visible; bounded so Stop can't hang on it.
   const thumbPromise = settleWithin(captureThumbnail(stream), THUMBNAIL_TIMEOUT_MS, null);
 
-  const mimeType = pickMimeType();
-  const recorder = mimeType
-    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
-    : new MediaRecorder(stream);
+  let recorder: MediaRecorder;
+  try {
+    const mimeType = pickMimeType();
+    recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
+      : new MediaRecorder(stream);
+  } catch (err) {
+    stopTracks();
+    await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+    throw err;
+  }
 
   const startedAt = Date.now();
+  let bytesWritten = 0;
   let writeChain: Promise<void> = Promise.resolve();
   let failure: string | null = null;
   let stopPromise: Promise<void> | null = null;
   let unlistenStop: UnlistenFn | null = null;
   let tickTimer: number | null = null;
+
+  const emitStatus = (active = true) => {
+    const payload: RecordingStatus = active
+      ? { elapsedMs: Date.now() - startedAt, bytesWritten, active: true }
+      : { elapsedMs: 0, bytesWritten: 0, active: false };
+    void emit<RecordingStatus>("triage://recording-status", payload);
+  };
 
   // Chunks are written strictly in order. If one fails, later chunks are skipped and the
   // recording stops, so the file on disk is never silently corrupted mid-stream.
@@ -132,7 +154,15 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
       .then(async () => {
         if (failure) return;
         const chunkBase64 = await blobToBase64(blob);
-        await invoke("append_recording_chunk", { sessionId: started.id, chunkBase64 });
+        const totalBytes = await invoke<number>("append_recording_chunk", {
+          sessionId: started.id,
+          chunkBase64,
+        });
+        bytesWritten = totalBytes;
+        handlers.onBytesWritten?.(totalBytes);
+        if (!stopPromise) {
+          emitStatus(true);
+        }
       })
       .catch((err) => {
         if (!failure) {
@@ -151,8 +181,12 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
     if (stopPromise) return stopPromise;
 
     stopPromise = (async () => {
-      if (tickTimer !== null) window.clearInterval(tickTimer);
+      if (tickTimer !== null) {
+        window.clearInterval(tickTimer);
+        tickTimer = null;
+      }
       unlistenStop?.();
+      emitStatus(false);
       const durationMs = Math.max(500, Date.now() - startedAt);
 
       // recorder.stop() flushes a final dataavailable event before "stop" fires.
@@ -193,10 +227,14 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
         async (err) => {
           stopTracks();
           await invoke("stop_recording_overlays").catch(() => {});
-          handlers.onError(`Recording could not be saved: ${String(err)}`);
+          await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+          handlers.onError(failure ?? `Recording could not be saved: ${String(err)}`);
         }
       )
-      .finally(() => handlers.onEnded());
+      .finally(() => {
+        emitStatus(false);
+        handlers.onEnded();
+      });
 
     return stopPromise;
   };
@@ -204,20 +242,45 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
   // Stop cleanly if the captured window closes or the OS ends the capture.
   stream.getVideoTracks()[0]?.addEventListener("ended", () => void stop());
 
-  unlistenStop = await listen("triage://stop-recording", () => void stop());
+  try {
+    unlistenStop = await listen("triage://stop-recording", () => void stop());
+    recorder.start(1000);
+  } catch (err) {
+    unlistenStop?.();
+    stopTracks();
+    await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+    throw err;
+  }
 
-  recorder.start(1000);
+  const activeRecorder: ActiveRecorder = { sessionId: started.id, startedAt, stop };
+
+  // Transition the UI into RecordingView immediately before awaiting overlays so the
+  // Stop button is always reachable even if overlays take a moment or fail to open.
+  handlers.onBytesWritten?.(0);
+  handlers.onStarted?.(activeRecorder);
+  void emit<RecordingStatus>("triage://recording-status", {
+    elapsedMs: 0,
+    bytesWritten: 0,
+    active: true,
+  });
+
+  tickTimer = window.setInterval(() => {
+    emitStatus(true);
+  }, 1000);
 
   try {
     await invoke("start_recording_overlays");
+    if (stopPromise) {
+      await invoke("stop_recording_overlays").catch(() => {});
+    } else {
+      emitStatus(true);
+    }
   } catch (err) {
     // Keep recording: the main window stays open with its own Stop button.
-    handlers.onError(`Recording border could not be shown (${String(err)}). Recording continues; stop it here.`);
+    handlers.onError(
+      `Recording border could not be shown (${String(err)}). Recording continues; stop it here.`
+    );
   }
 
-  tickTimer = window.setInterval(() => {
-    void emit<RecordingStatus>("triage://recording-status", { elapsedMs: Date.now() - startedAt });
-  }, 1000);
-
-  return { sessionId: started.id, startedAt, stop };
+  return activeRecorder;
 }

@@ -49,6 +49,7 @@ pub fn run() {
             storage::start_session_recording,
             storage::append_recording_chunk,
             storage::finish_session_recording,
+            storage::abort_session_recording,
             storage::list_sessions,
             storage::save_session,
             storage::delete_session,
