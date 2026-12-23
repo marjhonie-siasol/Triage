@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
 import { TriageIcon } from "../components/TriageIcon";
-import { formatTime } from "../lib/format";
+import { formatBytes, formatTime } from "../lib/format";
 
 interface RecordingViewProps {
   startedAt: number;
+  bytesWritten: number;
   isStopping: boolean;
   error: string | null;
   onStop: () => void;
 }
 
 /** Shown in the main window while a recording is running (e.g. after switching back to Triage). */
-export function RecordingView({ startedAt, isStopping, error, onStop }: RecordingViewProps) {
+export function RecordingView({
+  startedAt,
+  bytesWritten,
+  isStopping,
+  error,
+  onStop,
+}: RecordingViewProps) {
   const [elapsedMs, setElapsedMs] = useState(() => Date.now() - startedAt);
 
   useEffect(() => {
@@ -37,6 +44,10 @@ export function RecordingView({ startedAt, isStopping, error, onStop }: Recordin
             {isStopping ? "SAVING" : "REC"}
           </span>
           <span className="text-[#D4D4D4]">{formatTime(elapsedMs)}</span>
+          <span className="text-[#737373]" aria-hidden="true">
+            ·
+          </span>
+          <span className="text-[#A1A1A1]">{formatBytes(bytesWritten)}</span>
         </div>
       </header>
 
@@ -57,8 +68,13 @@ export function RecordingView({ startedAt, isStopping, error, onStop }: Recordin
           </div>
 
           <div className="p-6 flex flex-col items-center text-center gap-5">
-            <div className="font-mono text-5xl font-medium tabular-nums tracking-tight text-[#FAFAFA]">
-              {formatTime(elapsedMs)}
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="font-mono text-5xl font-medium tabular-nums tracking-tight text-[#FAFAFA]">
+                {formatTime(elapsedMs)}
+              </div>
+              <div className="font-mono text-[12px] tabular-nums text-[#A1A1A1]">
+                {formatBytes(bytesWritten)} saved to disk
+              </div>
             </div>
 
             <p className="text-[12px] leading-relaxed text-[#A1A1A1]">
