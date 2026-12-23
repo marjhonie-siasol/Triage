@@ -10,10 +10,25 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(RecorderState::default())
         .on_window_event(|window, event| {
+            let app = window.app_handle();
+            if window.label() == overlay::PILL_LABEL {
+                // Keep the statically pre-created recording pill alive if closed
+                // directly while the main window is still open.
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    if app.get_webview_window("main").is_some() {
+                        api.prevent_close();
+                        let _ = window.hide();
+                        if overlay::overlays_open(app) {
+                            overlay::close_recording_overlays(app);
+                            let _ = app.emit("triage://stop-recording", ());
+                        }
+                    }
+                }
+                return;
+            }
             if window.label() != "main" {
                 return;
             }
-            let app = window.app_handle();
             match event {
                 // Closing Triage mid-recording: tear the border down and save the video
                 // first. A second close request goes through normally.
@@ -22,7 +37,11 @@ pub fn run() {
                     overlay::close_recording_overlays(app);
                     let _ = app.emit("triage://stop-recording", ());
                 }
-                WindowEvent::Destroyed => overlay::close_recording_overlays(app),
+                // Normal main-window close: destroy the hidden pre-created pill and
+                // native Win32 border strips so the process exits cleanly.
+                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+                    overlay::shutdown_recording_overlays(app);
+                }
                 _ => {}
             }
         })
