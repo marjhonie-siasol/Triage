@@ -186,7 +186,6 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
         tickTimer = null;
       }
       unlistenStop?.();
-      emitStatus(false);
       const durationMs = Math.max(500, Date.now() - startedAt);
 
       // recorder.stop() flushes a final dataavailable event before "stop" fires.

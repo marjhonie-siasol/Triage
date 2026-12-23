@@ -21,9 +21,10 @@ export function RecordingView({
   const [elapsedMs, setElapsedMs] = useState(() => Date.now() - startedAt);
 
   useEffect(() => {
+    if (isStopping) return;
     const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAt), 500);
     return () => window.clearInterval(timer);
-  }, [startedAt]);
+  }, [startedAt, isStopping]);
 
   return (
     <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA] select-none">
@@ -68,12 +69,19 @@ export function RecordingView({
           </div>
 
           <div className="p-6 flex flex-col items-center text-center gap-5">
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex flex-col items-center gap-2.5">
               <div className="font-mono text-5xl font-medium tabular-nums tracking-tight text-[#FAFAFA]">
                 {formatTime(elapsedMs)}
               </div>
-              <div className="font-mono text-[12px] tabular-nums text-[#A1A1A1]">
-                {formatBytes(bytesWritten)} saved to disk
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-[5px] bg-[#101010] border border-white/[0.086] font-mono text-[12px] tabular-nums">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                    bytesWritten > 0 ? "bg-[#00BB7F]" : "bg-[#737373]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="text-[#FAFAFA]">{formatBytes(bytesWritten)}</span>
+                <span className="text-[#A1A1A1]">saved to disk</span>
               </div>
             </div>
 

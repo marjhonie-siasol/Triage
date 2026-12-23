@@ -17,8 +17,9 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     if app.get_webview_window("main").is_some() {
                         api.prevent_close();
+                        let was_open = overlay::overlays_open(app);
                         let _ = window.hide();
-                        if overlay::overlays_open(app) {
+                        if was_open {
                             overlay::close_recording_overlays(app);
                             let _ = app.emit("triage://stop-recording", ());
                         }
