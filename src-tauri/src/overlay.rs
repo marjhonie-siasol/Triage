@@ -5,7 +5,7 @@ pub const PILL_LABEL: &str = "recording-pill";
 
 /// Edge strip thickness in logical pixels.
 const EDGE_THICKNESS: f64 = 4.0;
-const PILL_WIDTH: f64 = 220.0;
+const PILL_WIDTH: f64 = 248.0;
 const PILL_HEIGHT: f64 = 44.0;
 const PILL_TOP_MARGIN: f64 = 18.0;
 
@@ -632,14 +632,14 @@ mod tests {
 
     #[test]
     fn pill_position_centers_horizontally_across_scale_and_offsets() {
-        // 1920x1080 @ 1.0x -> (1920 - 220) / 2 = 850, y = 18
-        assert_eq!(pill_position(0, 0, 1920, 1.0), PhysicalPosition::new(850, 18));
-        // 3840x2160 @ 1.5x -> pill_w_phys = 330, (3840 - 330) / 2 = 1755, y = 27
-        assert_eq!(pill_position(0, 0, 3840, 1.5), PhysicalPosition::new(1755, 27));
-        // Secondary offset monitor at (-2560, 120) width 2560 @ 2.0x -> pill_w_phys = 440, x = -2560 + 1060 = -1500, y = 156
+        // 1920x1080 @ 1.0x -> (1920 - 248) / 2 = 836, y = 18
+        assert_eq!(pill_position(0, 0, 1920, 1.0), PhysicalPosition::new(836, 18));
+        // 3840x2160 @ 1.5x -> pill_w_phys = 372, (3840 - 372) / 2 = 1734, y = 27
+        assert_eq!(pill_position(0, 0, 3840, 1.5), PhysicalPosition::new(1734, 27));
+        // Secondary offset monitor at (-2560, 120) width 2560 @ 2.0x -> pill_w_phys = 496, x = -2560 + 1032 = -1528, y = 156
         assert_eq!(
             pill_position(-2560, 120, 2560, 2.0),
-            PhysicalPosition::new(-1500, 156)
+            PhysicalPosition::new(-1528, 156)
         );
     }
 
