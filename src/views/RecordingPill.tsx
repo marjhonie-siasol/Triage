@@ -3,32 +3,20 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { TriageIcon } from "../components/TriageIcon";
 import { formatTime } from "../lib/format";
-
-interface StatusPayload {
-  elapsedMs: number;
-  pinCount: number;
-}
+import type { RecordingStatus } from "../lib/capture";
 
 export function RecordingPill() {
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [pinCount, setPinCount] = useState(0);
-  const [pinFlash, setPinFlash] = useState(false);
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
-    const started = Date.now();
-    const localTimer = window.setInterval(() => {
-      setElapsedMs(Date.now() - started);
-    }, 500);
+    // Local clock keeps ticking smoothly; the recorder's status events keep it in sync.
+    let offset = Date.now();
+    const localTimer = window.setInterval(() => setElapsedMs(Date.now() - offset), 500);
 
-    const unlistenPromise = listen<StatusPayload>("triage://recording-status", (event) => {
+    const unlistenPromise = listen<RecordingStatus>("triage://recording-status", (event) => {
+      offset = Date.now() - event.payload.elapsedMs;
       setElapsedMs(event.payload.elapsedMs);
-      setPinCount((prev) => {
-        if (event.payload.pinCount > prev) {
-          setPinFlash(true);
-          window.setTimeout(() => setPinFlash(false), 320);
-        }
-        return event.payload.pinCount;
-      });
     });
 
     return () => {
@@ -37,51 +25,36 @@ export function RecordingPill() {
     };
   }, []);
 
-  const handlePin = () => {
-    void invoke("request_drop_pin");
-  };
-
   const handleStop = () => {
+    setStopping(true);
     void invoke("request_stop_recording");
   };
 
   return (
     <div
       data-tauri-drag-region
-      className="h-full w-full flex items-center justify-between gap-2 px-3 rounded-xl bg-[#0F172A]/95 border border-slate-700/80 text-slate-100 select-none"
+      className="h-full w-full flex items-center justify-between gap-3 pl-3 pr-1.5 rounded-lg bg-[#101010] border border-white/15 text-[#FAFAFA] select-none"
     >
       <div data-tauri-drag-region className="flex items-center gap-2 min-w-0">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#F43F5E] shrink-0" />
-        <span className="font-mono text-xs font-medium tabular-nums text-slate-100">
+        <span className="h-2.5 w-2.5 rounded-full bg-[#FF6568] shrink-0" />
+        <span data-tauri-drag-region className="text-[11px] font-semibold text-[#FF6568]">
+          REC
+        </span>
+        <span data-tauri-drag-region className="font-mono text-xs tabular-nums">
           {formatTime(elapsedMs)}
         </span>
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={handlePin}
-          title="Drop a quick marker (F9)"
-          className={`h-7 px-2.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-            pinFlash
-              ? "bg-[#0EA5E9] text-slate-950"
-              : "bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-          }`}
-        >
-          <TriageIcon name="flag" size={14} />
-          <span className="tabular-nums">{pinCount}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={handleStop}
-          title="Stop recording (F10)"
-          className="h-7 px-2.5 rounded-lg bg-[#F43F5E] hover:bg-[#e11d48] text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <TriageIcon name="stop" size={14} />
-          <span>Stop</span>
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={handleStop}
+        disabled={stopping}
+        title="Stop recording and open it in the editor"
+        className="h-7 px-2.5 rounded-md bg-[#FF6568] hover:bg-[#ff7a7c] disabled:opacity-60 text-[#0A0A0A] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+      >
+        <TriageIcon name="stop" size={14} />
+        <span>{stopping ? "Saving…" : "Stop"}</span>
+      </button>
     </div>
   );
 }

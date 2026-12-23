@@ -26,6 +26,12 @@ body.overlay-transparent {
   user-select: none;
 }
 
+body.overlay-edge {
+  background-color: #ff6568 !important;
+  overflow: hidden;
+  user-select: none;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

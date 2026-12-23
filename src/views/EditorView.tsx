@@ -118,15 +118,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     createRange(start, end);
   };
 
-  const handlePinMarkerClick = (pinMs: number) => {
-    seekTo(pinMs);
-  };
-
-  const handleCreateRangeFromPin = (pinMs: number) => {
-    createRange(Math.max(0, pinMs - 3000), Math.min(durationMs, pinMs + 2000));
-    seekTo(Math.max(0, pinMs - 3000));
-  };
-
   const updateRange = (id: string, patch: Partial<FeedbackRange>) => {
     commitDraft((prev) => ({
       ...prev,
@@ -525,14 +516,12 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           <Timeline
             durationMs={durationMs}
             currentTimeMs={currentTimeMs}
-            pins={draft.pins}
             ranges={draft.ranges}
             selectedRangeId={selectedRangeId}
             pendingStartMs={pendingStartMs}
             onSeek={seekTo}
             onSelectRange={setSelectedRangeId}
             onUpdateRangeBounds={(id, startMs, endMs) => updateRange(id, { startMs, endMs })}
-            onPinClick={handlePinMarkerClick}
           />
         </div>
 
@@ -562,29 +551,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            {/* Show F9 pins as quick-convert chips if user dropped any during recording */}
-            {draft.pins.length > 0 && (
-              <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
-                <div className="text-xs text-slate-400 mb-2">
-                  Live pins from recording ({draft.pins.length})
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {draft.pins.map((pinMs, idx) => (
-                    <button
-                      key={`${pinMs}-${idx}`}
-                      type="button"
-                      onClick={() => handleCreateRangeFromPin(pinMs)}
-                      title="Create feedback range around this pin"
-                      className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-mono tabular-nums text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E]" />
-                      {formatTime(pinMs)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {draft.ranges.length === 0 ? (
               <div className="py-12 px-4 text-center text-xs text-slate-400 leading-relaxed">
                 Scrub to a bug moment, press <span className="kbd">I</span> for start and{" "}
