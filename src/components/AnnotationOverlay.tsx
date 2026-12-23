@@ -73,8 +73,8 @@ export function AnnotationOverlay({
           y={`${y}%`}
           width={`${w}%`}
           height={`${h}%`}
-          fill="rgba(244, 63, 94, 0.12)"
-          stroke="#F43F5E"
+          fill="rgba(255, 101, 104, 0.12)"
+          stroke="#FF6568"
           strokeWidth="2.5"
           rx="4"
         />
@@ -88,7 +88,7 @@ export function AnnotationOverlay({
         y1={`${item.y1 * 100}%`}
         x2={`${item.x2 * 100}%`}
         y2={`${item.y2 * 100}%`}
-        stroke="#F43F5E"
+        stroke="#FF6568"
         strokeWidth="2.5"
         strokeLinecap="round"
         markerEnd="url(#triage-arrow)"
@@ -116,7 +116,7 @@ export function AnnotationOverlay({
           markerHeight="6"
           orient="auto-start-reverse"
         >
-          <path d="M 0 1 L 10 5 L 0 9 z" fill="#F43F5E" />
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#FF6568" />
         </marker>
       </defs>
 

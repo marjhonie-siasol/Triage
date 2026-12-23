@@ -75,9 +75,9 @@ export function Timeline({
   );
 
   return (
-    <div className="select-none bg-[#0B1120] border-t border-slate-800/90 px-4 pt-3 pb-4">
+    <div className="select-none bg-[#101010] border-t border-white/[0.086] px-4 pt-2.5 pb-3.5">
       {/* Time ruler */}
-      <div className="relative h-5 mb-1.5 text-[11px] font-mono tabular-nums text-slate-500">
+      <div className="relative h-4 mb-1.5 text-[11px] font-mono tabular-nums text-[#737373]">
         {ticks.map((ms, idx) => (
           <span
             key={idx}
@@ -95,15 +95,15 @@ export function Timeline({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="relative h-20 rounded-xl bg-slate-900/90 border border-slate-800 cursor-pointer overflow-visible"
+        className="relative h-[74px] rounded-[6px] bg-[#171717] border border-white/[0.086] cursor-pointer overflow-visible"
       >
         {/* Subtle horizontal lane divider */}
-        <div className="absolute inset-x-0 top-1/2 h-px bg-slate-800/80 pointer-events-none" />
+        <div className="absolute inset-x-0 top-1/2 h-px bg-white/[0.086] pointer-events-none" />
 
-        {/* Active played progress rail (echoes Triage logo's split sky/slate timeline) */}
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 bg-slate-800/90 pointer-events-none">
+        {/* Active played progress rail */}
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 bg-[#262626] pointer-events-none">
           <div
-            className="h-full bg-[#0EA5E9]/35"
+            className="h-full bg-white/[0.24]"
             style={{ width: toPct(currentTimeMs) }}
           />
         </div>
@@ -111,10 +111,10 @@ export function Timeline({
         {/* Pending start pin indicator when user pressed Pin Start (I) */}
         {pendingStartMs !== null && (
           <div
-            className="absolute top-1 bottom-1 w-0.5 bg-[#0EA5E9] pointer-events-none z-20"
+            className="absolute top-1 bottom-1 w-0.5 bg-[#F59E0B] pointer-events-none z-20"
             style={{ left: toPct(pendingStartMs) }}
           >
-            <span className="absolute -top-5 left-1 px-1.5 py-0.5 rounded bg-[#0EA5E9] text-slate-950 text-[10px] font-mono font-medium whitespace-nowrap">
+            <span className="absolute -top-5 left-1 px-1.5 py-0.5 rounded-[4px] bg-[#F59E0B] text-[#0A0A0A] text-[10px] font-mono font-semibold whitespace-nowrap">
               In {formatTime(pendingStartMs)}
             </span>
           </div>
@@ -136,10 +136,10 @@ export function Timeline({
                 onSeek(range.startMs);
               }}
               style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-              className={`absolute top-3 bottom-3 rounded-lg transition-colors z-10 flex items-center justify-center ${
+              className={`absolute top-2.5 bottom-2.5 rounded-[5px] transition-colors z-10 flex items-center justify-center ${
                 isSelected
-                  ? "bg-[#0EA5E9]/25 border border-[#0EA5E9] text-sky-100"
-                  : "bg-[#0EA5E9]/14 hover:bg-[#0EA5E9]/22 border border-[#0EA5E9]/45 text-sky-200/90"
+                  ? "bg-white/[0.16] border border-[#E5E5E5] text-[#FAFAFA]"
+                  : "bg-[#262626]/90 hover:bg-white/[0.11] border border-white/[0.149] text-[#D4D4D4]"
               }`}
             >
               <span className="text-[11px] font-mono font-medium truncate px-2 pointer-events-none">
@@ -156,7 +156,11 @@ export function Timeline({
                   setDrag({ type: "resize-start", rangeId: range.id, endMs: range.endMs });
                 }}
                 title="Drag to adjust start time"
-                className="absolute -left-1 top-1 bottom-1 w-2 rounded-full bg-[#0EA5E9] cursor-ew-resize opacity-85 hover:opacity-100"
+                className={`absolute -left-1 top-1 bottom-1 w-1.5 rounded-[2px] cursor-ew-resize transition-opacity ${
+                  isSelected
+                    ? "bg-[#E5E5E5] opacity-95 hover:opacity-100"
+                    : "bg-[#A1A1A1] opacity-70 hover:opacity-100"
+                }`}
               />
 
               {/* Right resize handle */}
@@ -169,18 +173,22 @@ export function Timeline({
                   setDrag({ type: "resize-end", rangeId: range.id, startMs: range.startMs });
                 }}
                 title="Drag to adjust end time"
-                className="absolute -right-1 top-1 bottom-1 w-2 rounded-full bg-[#0EA5E9] cursor-ew-resize opacity-85 hover:opacity-100"
+                className={`absolute -right-1 top-1 bottom-1 w-1.5 rounded-[2px] cursor-ew-resize transition-opacity ${
+                  isSelected
+                    ? "bg-[#E5E5E5] opacity-95 hover:opacity-100"
+                    : "bg-[#A1A1A1] opacity-70 hover:opacity-100"
+                }`}
               />
             </div>
           );
         })}
 
-        {/* Vertical Playhead Blade (signature visual echoing Triage logo) */}
+        {/* Vertical Playhead Blade */}
         <div
-          className="absolute -top-1.5 -bottom-1.5 w-0.5 bg-slate-100 pointer-events-none z-30"
+          className="absolute -top-1.5 -bottom-1.5 w-0.5 bg-[#FAFAFA] pointer-events-none z-30"
           style={{ left: toPct(currentTimeMs) }}
         >
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-sm bg-slate-100 rotate-45" />
+          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-[2px] bg-[#FAFAFA] rotate-45" />
         </div>
       </div>
     </div>

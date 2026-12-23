@@ -19,40 +19,73 @@ export function RecordingView({ startedAt, isStopping, error, onStop }: Recordin
   }, [startedAt]);
 
   return (
-    <div className="h-full flex flex-col items-center justify-center gap-6 px-6 bg-[#0A0A0A] text-[#FAFAFA] select-none">
-      <div className="flex items-center gap-3">
-        <span
-          className={`h-3 w-3 rounded-full bg-[#FF6568] ${isStopping ? "opacity-40" : ""}`}
-          aria-hidden="true"
-        />
-        <span className="text-sm font-medium">
-          {isStopping ? "Saving recording…" : "Recording your screen to disk"}
-        </span>
-      </div>
-
-      <div className="font-mono text-5xl tabular-nums text-[#FAFAFA]">{formatTime(elapsedMs)}</div>
-
-      <p className="max-w-md text-center text-sm leading-relaxed text-[#A1A1A1]">
-        {isStopping
-          ? "Finishing the video file. It opens in the editor as soon as it is saved."
-          : "Triage is saving a video file on this computer. Nothing is uploaded or shared. The red screen border and REC pill are not in the video. Stop here or on the REC pill and the recording opens in the editor."}
-      </p>
-
-      <button
-        type="button"
-        disabled={isStopping}
-        onClick={onStop}
-        className="h-10 px-5 rounded-md bg-[#FF6568] hover:bg-[#ff7a7c] disabled:opacity-50 text-[#0A0A0A] text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
-      >
-        <TriageIcon name="stop" size={14} />
-        <span>{isStopping ? "Saving…" : "Stop recording"}</span>
-      </button>
-
-      {error && (
-        <div className="max-w-md px-4 py-3 rounded-md border border-[#FF6568]/40 bg-[#FF6568]/10 text-sm text-[#FAFAFA]">
-          {error}
+    <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA] select-none">
+      {/* Top Bar */}
+      <header className="h-12 px-5 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5">
+          <img src="/logo.svg" alt="Triage" className="w-6 h-6 rounded-[4px]" />
+          <span className="text-[13px] font-semibold tracking-tight text-[#FAFAFA]">
+            Triage
+          </span>
         </div>
-      )}
+        <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums">
+          <span
+            className={`h-2 w-2 rounded-full bg-[#FF6568] ${isStopping ? "opacity-40" : ""}`}
+            aria-hidden="true"
+          />
+          <span className="font-semibold text-[#FF6568]">
+            {isStopping ? "SAVING" : "REC"}
+          </span>
+          <span className="text-[#D4D4D4]">{formatTime(elapsedMs)}</span>
+        </div>
+      </header>
+
+      {/* Center Status Panel */}
+      <main className="flex-1 flex items-center justify-center px-6">
+        <div className="w-full max-w-md rounded-[8px] bg-[#171717] border border-white/[0.086] overflow-hidden">
+          <div className="px-5 py-3.5 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span
+                className={`h-2 w-2 rounded-full bg-[#FF6568] ${isStopping ? "opacity-40" : ""}`}
+                aria-hidden="true"
+              />
+              <span className="text-[12px] font-medium text-[#FAFAFA]">
+                {isStopping ? "Saving recording…" : "Recording your screen to disk"}
+              </span>
+            </div>
+            <span className="text-[11px] font-mono text-[#737373]">Local only</span>
+          </div>
+
+          <div className="p-6 flex flex-col items-center text-center gap-5">
+            <div className="font-mono text-5xl font-medium tabular-nums tracking-tight text-[#FAFAFA]">
+              {formatTime(elapsedMs)}
+            </div>
+
+            <p className="text-[12px] leading-relaxed text-[#A1A1A1]">
+              {isStopping
+                ? "Finishing the video file. It opens in the editor as soon as it is saved."
+                : "Triage is saving a video file on this computer. Nothing is uploaded or shared. The coral screen border and REC pill are excluded from the video. Stop here or on the REC pill to open the recording in the editor."}
+            </p>
+
+            <button
+              type="button"
+              disabled={isStopping}
+              onClick={onStop}
+              className="h-9 px-5 rounded-[5px] bg-[#FF6568] hover:bg-[#ff787b] disabled:opacity-50 border border-[#FF6568] text-[#0A0A0A] text-[12px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <TriageIcon name="stop" size={13} />
+              <span>{isStopping ? "Saving…" : "Stop recording"}</span>
+            </button>
+
+            {error && (
+              <div className="w-full px-3.5 py-2.5 rounded-[5px] border border-[#FF6568]/35 bg-[#FF6568]/[0.11] text-[12px] text-[#FAFAFA] text-left flex items-start gap-2">
+                <TriageIcon name="alert" size={14} className="text-[#FF6568] mt-0.5 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
