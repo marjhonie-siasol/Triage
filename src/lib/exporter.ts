@@ -18,8 +18,8 @@ export function drawAnnotationsOnContext(
 ): void {
   const strokeWidth = Math.max(3, Math.round(Math.min(width, height) * 0.004));
   ctx.save();
-  ctx.strokeStyle = "#F43F5E";
-  ctx.fillStyle = "#F43F5E";
+  ctx.strokeStyle = "#FF6568";
+  ctx.fillStyle = "#FF6568";
   ctx.lineWidth = strokeWidth;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
@@ -35,7 +35,7 @@ export function drawAnnotationsOnContext(
       const ry = Math.min(y1, y2);
       const rw = Math.abs(x2 - x1);
       const rh = Math.abs(y2 - y1);
-      ctx.fillStyle = "rgba(244, 63, 94, 0.12)";
+      ctx.fillStyle = "rgba(255, 101, 104, 0.12)";
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeRect(rx, ry, rw, rh);
     } else if (a.kind === "arrow") {
@@ -46,7 +46,7 @@ export function drawAnnotationsOnContext(
 
       const angle = Math.atan2(y2 - y1, x2 - x1);
       const headLen = Math.max(14, strokeWidth * 4.5);
-      ctx.fillStyle = "#F43F5E";
+      ctx.fillStyle = "#FF6568";
       ctx.beginPath();
       ctx.moveTo(x2, y2);
       ctx.lineTo(

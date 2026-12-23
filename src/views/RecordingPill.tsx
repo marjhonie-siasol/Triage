@@ -33,14 +33,14 @@ export function RecordingPill() {
   return (
     <div
       data-tauri-drag-region
-      className="h-full w-full flex items-center justify-between gap-3 pl-3 pr-1.5 rounded-lg bg-[#101010] border border-white/15 text-[#FAFAFA] select-none"
+      className="h-full w-full flex items-center justify-between gap-2.5 pl-3 pr-1.5 rounded-[7px] bg-[#101010] border border-white/[0.149] text-[#FAFAFA] select-none"
     >
       <div data-tauri-drag-region className="flex items-center gap-2 min-w-0">
-        <span className="h-2.5 w-2.5 rounded-full bg-[#FF6568] shrink-0" />
-        <span data-tauri-drag-region className="text-[11px] font-semibold text-[#FF6568]">
+        <span className="h-2 w-2 rounded-full bg-[#FF6568] shrink-0" />
+        <span data-tauri-drag-region className="text-[11px] font-semibold tracking-wide text-[#FF6568]">
           REC
         </span>
-        <span data-tauri-drag-region className="font-mono text-xs tabular-nums">
+        <span data-tauri-drag-region className="font-mono text-[12px] tabular-nums text-[#FAFAFA]">
           {formatTime(elapsedMs)}
         </span>
       </div>
@@ -50,9 +50,9 @@ export function RecordingPill() {
         onClick={handleStop}
         disabled={stopping}
         title="Stop recording and open it in the editor"
-        className="h-7 px-2.5 rounded-md bg-[#FF6568] hover:bg-[#ff7a7c] disabled:opacity-60 text-[#0A0A0A] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+        className="h-7 px-2.5 rounded-[5px] bg-[#FF6568] hover:bg-[#ff787b] disabled:opacity-60 text-[#0A0A0A] text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
       >
-        <TriageIcon name="stop" size={14} />
+        <TriageIcon name="stop" size={12} />
         <span>{stopping ? "Saving…" : "Stop"}</span>
       </button>
     </div>
