@@ -49,13 +49,22 @@ export function HomeView({
           className="h-9 px-4 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-50 text-slate-950 text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer"
         >
           <TriageIcon name="record" size={14} className="text-[#F43F5E]" />
-          <span>{isStarting ? "Starting..." : "New recording"}</span>
+          <span>{isStarting ? "Choose screen to record..." : "New recording"}</span>
         </button>
       </header>
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto px-6 py-6">
         <div className="max-w-6xl mx-auto">
+          {isStarting && (
+            <div className="mb-6 px-4 py-3 rounded-lg bg-[#0EA5E9]/10 border border-[#0EA5E9]/35 text-sm text-sky-100">
+              <strong className="font-medium text-white">Local recording setup:</strong> Choose the
+              screen or window to record in the system dialog. Triage records strictly to your
+              local disk (nothing is shared or uploaded) and opens the saved video in the Editor as
+              soon as you click <strong>Stop</strong>.
+            </div>
+          )}
+
           {error && (
             <div className="mb-6 px-4 py-3 rounded-lg bg-[#F43F5E]/10 border border-[#F43F5E]/35 text-sm text-rose-200">
               {error}
@@ -73,29 +82,21 @@ export function HomeView({
                 Record your app, pin issues, export for AI
               </h1>
               <p className="text-sm text-slate-400 leading-relaxed mb-6">
-                Hit record to test any app with a subtle red screen border. Stop when done, scrub
-                the timeline to pin start and end timestamps with feedback notes, and export
-                annotated keyframes plus Markdown for Claude, Antigravity, or Codex.
+                Hit record to capture any screen or window locally to disk with a thin red edge
+                border and floating Stop pill. Nothing is shared or uploaded. Stop when done and
+                Triage automatically opens your saved recording in the timeline Editor so you can
+                pin issue ranges, annotate frames, and export Markdown for AI coding agents.
               </p>
 
               <button
                 type="button"
                 disabled={isStarting}
                 onClick={onStartRecording}
-                className="h-10 px-5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] text-slate-950 text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="h-10 px-5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-50 text-slate-950 text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <TriageIcon name="record" size={14} className="text-[#F43F5E]" />
-                <span>Start first recording</span>
+                <span>{isStarting ? "Choose screen to record..." : "Start first recording"}</span>
               </button>
-
-              <div className="mt-8 pt-6 border-t border-slate-800/80 flex items-center justify-center gap-6 text-xs text-slate-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="kbd">F9</span> Pin moment while testing
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="kbd">F10</span> Stop recording
-                </span>
-              </div>
             </div>
           ) : (
             <>

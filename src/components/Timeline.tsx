@@ -5,14 +5,12 @@ import { clamp, formatTime } from "../lib/format";
 interface TimelineProps {
   durationMs: number;
   currentTimeMs: number;
-  pins: number[];
   ranges: FeedbackRange[];
   selectedRangeId: string | null;
   pendingStartMs: number | null;
   onSeek: (ms: number) => void;
   onSelectRange: (id: string) => void;
   onUpdateRangeBounds: (id: string, startMs: number, endMs: number) => void;
-  onPinClick: (pinMs: number) => void;
 }
 
 type DragState =
@@ -23,14 +21,12 @@ type DragState =
 export function Timeline({
   durationMs,
   currentTimeMs,
-  pins,
   ranges,
   selectedRangeId,
   pendingStartMs,
   onSeek,
   onSelectRange,
   onUpdateRangeBounds,
-  onPinClick,
 }: TimelineProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -178,25 +174,6 @@ export function Timeline({
             </div>
           );
         })}
-
-        {/* F9 live pin markers */}
-        {pins.map((pinMs, idx) => (
-          <button
-            key={`${pinMs}-${idx}`}
-            type="button"
-            data-no-scrub="true"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPinClick(pinMs);
-            }}
-            title={`Pinned during recording at ${formatTime(pinMs)} — click to jump`}
-            style={{ left: toPct(pinMs) }}
-            className="absolute -top-2 -translate-x-1/2 z-20 flex flex-col items-center group cursor-pointer"
-          >
-            <span className="w-2.5 h-2.5 rounded-full bg-[#F43F5E] border border-slate-950 group-hover:scale-110 transition-transform" />
-            <span className="w-px h-2 bg-[#F43F5E]/70" />
-          </button>
-        ))}
 
         {/* Vertical Playhead Blade (signature visual echoing Triage logo) */}
         <div
