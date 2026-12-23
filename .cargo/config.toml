@@ -1,0 +1,4 @@
+# Use Rust's bundled self-contained lld linker + MinGW CRT/libs (portable, avoids LLVM-MinGW clang mismatch on PATH)
+[target.x86_64-pc-windows-gnu]
+linker = "rust-lld"
+rustflags = ["-C", "linker-flavor=ld.lld", "-C", "link-self-contained=yes"]

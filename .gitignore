@@ -1,0 +1,18 @@
+# Dependencies & build output
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+
+# Local env, secrets & keys
+.env
+.env.*
+*.local
+*.pem
+*.key
+
+# Local recordings & exported QA feedback bundles
+*.webm
+*.mp4
+.qa-feedback/
+triage-*/
