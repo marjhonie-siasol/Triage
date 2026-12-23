@@ -55,8 +55,6 @@ pub struct SessionData {
     pub video_path: String,
     pub thumb_path: Option<String>,
     #[serde(default)]
-    pub pins: Vec<u64>,
-    #[serde(default)]
     pub ranges: Vec<FeedbackRange>,
     pub last_export_dir: Option<String>,
 }
@@ -172,7 +170,6 @@ pub fn finish_session_recording(
     state: tauri::State<'_, RecorderState>,
     session_id: String,
     duration_ms: u64,
-    pins: Vec<u64>,
     thumb_base64: Option<String>,
 ) -> Result<SessionData, String> {
     {
@@ -180,6 +177,7 @@ pub fn finish_session_recording(
         if let Some((active_id, mut file)) = guard.take() {
             if active_id == session_id {
                 let _ = file.flush();
+                let _ = file.sync_all();
             }
         }
     }
@@ -207,7 +205,6 @@ pub fn finish_session_recording(
         duration_ms,
         video_path: video_path.to_string_lossy().to_string(),
         thumb_path,
-        pins,
         ranges: Vec::new(),
         last_export_dir: None,
     };

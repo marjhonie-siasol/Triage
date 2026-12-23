@@ -41,7 +41,6 @@ test("buildFeedbackMarkdown outputs timestamped issues, frame links, and source 
     createdAt: "2026-12-23T10:30:00+08:00",
     durationMs: 180_000,
     videoPath: "C:\\Users\\demo\\recording.webm",
-    pins: [82_000],
     ranges: [
       {
         id: "r1",

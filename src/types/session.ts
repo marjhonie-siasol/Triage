@@ -27,7 +27,6 @@ export interface SessionData {
   durationMs: number;
   videoPath: string;
   thumbPath?: string | null;
-  pins: number[];
   ranges: FeedbackRange[];
   lastExportDir?: string | null;
 }
