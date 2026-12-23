@@ -28,6 +28,7 @@ function MainApp() {
   const [activeSession, setActiveSession] = useState<SessionData | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
+  const [recordingBytesWritten, setRecordingBytesWritten] = useState(0);
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<ActiveRecorder | null>(null);
@@ -49,21 +50,32 @@ function MainApp() {
     if (isStarting || recorderRef.current) return;
     setError(null);
     setIsStarting(true);
+    let ended = false;
     try {
       const active = await beginScreenRecording({
+        onStarted: (startedRecorder) => {
+          recorderRef.current = startedRecorder;
+          setRecordingStartedAt(startedRecorder.startedAt);
+          setRecordingBytesWritten(0);
+        },
+        onBytesWritten: setRecordingBytesWritten,
         onSaved: (saved) => {
           setSessions((prev) => [saved, ...prev.filter((s) => s.id !== saved.id)]);
           setActiveSession(saved);
         },
         onError: setError,
         onEnded: () => {
+          ended = true;
           recorderRef.current = null;
           setRecordingStartedAt(null);
+          setRecordingBytesWritten(0);
           setIsStopping(false);
         },
       });
-      recorderRef.current = active;
-      setRecordingStartedAt(active.startedAt);
+      if (!ended && !recorderRef.current) {
+        recorderRef.current = active;
+        setRecordingStartedAt(active.startedAt);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       // Ignore clean user cancel in OS screen picker
@@ -100,6 +112,7 @@ function MainApp() {
     return (
       <RecordingView
         startedAt={recordingStartedAt}
+        bytesWritten={recordingBytesWritten}
         isStopping={isStopping}
         error={error}
         onStop={handleStopRecording}
