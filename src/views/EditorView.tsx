@@ -254,31 +254,37 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0F172A] text-slate-100">
+    <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA]">
       {/* Editor Header */}
-      <header className="h-14 px-4 border-b border-slate-800/90 flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-12 px-4 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="h-8 px-2.5 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 flex items-center gap-1.5 text-sm transition-colors cursor-pointer"
+            className="btn-secondary h-7 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
           >
-            <TriageIcon name="arrow-left" size={16} />
+            <TriageIcon name="arrow-left" size={14} />
             <span>Home</span>
           </button>
 
-          <span className="h-4 w-px bg-slate-800" />
+          <span className="h-4 w-px bg-white/[0.086]" />
 
           <input
             type="text"
             value={draft.title}
             onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
             aria-label="Session title"
-            className="bg-transparent text-sm font-medium text-slate-100 px-2 py-1 rounded-md border border-transparent hover:border-slate-700 focus:border-[#0EA5E9] focus:outline-none w-64 truncate"
+            className="bg-transparent text-[13px] font-medium text-[#FAFAFA] px-2 py-1 rounded-[4px] border border-transparent hover:border-white/[0.086] focus:bg-[#202020] focus:border-white/[0.149] focus:outline-none w-64 truncate transition-colors"
           />
 
-          <span className="text-xs text-slate-500">
-            {saveState === "saving" ? "Saving..." : "Saved"}
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#A1A1A1]">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                saveState === "saving" ? "bg-[#F59E0B]" : "bg-[#00BB7F]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{saveState === "saving" ? "Saving..." : "Saved"}</span>
           </span>
         </div>
 
@@ -287,9 +293,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             type="button"
             disabled={exporting !== null}
             onClick={handleExport}
-            className="h-8 px-3.5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-60 text-slate-950 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="btn-primary h-7 px-3 disabled:opacity-60 text-[12px] flex items-center gap-1.5 cursor-pointer"
           >
-            <TriageIcon name="download" size={14} />
+            <TriageIcon name="download" size={13} />
             <span>
               {exporting
                 ? `Extracting ${exporting.current}/${exporting.total}`
@@ -301,38 +307,46 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
 
       {/* Optional Error / Export Confirmation Banner */}
       {error && (
-        <div className="px-4 py-2 bg-[#F43F5E]/12 border-b border-[#F43F5E]/30 text-xs text-rose-200 flex items-center justify-between">
-          <span>{error}</span>
+        <div className="px-4 py-2 bg-[#FF6568]/[0.11] border-b border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 min-w-0">
+            <TriageIcon name="alert" size={14} className="text-[#FF6568] shrink-0" />
+            <span className="truncate">{error}</span>
+          </span>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-rose-300 hover:text-white cursor-pointer"
+            className="text-[11px] text-[#D4D4D4] hover:text-[#FAFAFA] inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
-            Dismiss
+            <TriageIcon name="x" size={12} />
+            <span>Dismiss</span>
           </button>
         </div>
       )}
 
       {exportResult && (
-        <div className="px-4 py-2 bg-[#0EA5E9]/12 border-b border-[#0EA5E9]/30 text-xs text-sky-100 flex items-center justify-between gap-3">
-          <span className="truncate">
-            Exported <span className="font-mono">{exportResult.frameCount}</span> frames to{" "}
-            <span className="font-mono text-sky-300">{exportResult.feedbackPath}</span>
+        <div className="px-4 py-2 bg-[#00BB7F]/[0.1] border-b border-[#00BB7F]/30 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 truncate">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00BB7F] shrink-0" />
+            <span className="truncate">
+              Exported <span className="font-mono tabular-nums">{exportResult.frameCount}</span>{" "}
+              frames to{" "}
+              <span className="font-mono text-[#00BB7F]">{exportResult.feedbackPath}</span>
+            </span>
           </span>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleCopyPrompt}
-              className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
             >
               {copiedPrompt ? (
                 <>
-                  <TriageIcon name="check" size={14} className="text-emerald-400" />
+                  <TriageIcon name="check" size={13} className="text-[#00BB7F]" />
                   <span>Prompt copied</span>
                 </>
               ) : (
                 <>
-                  <TriageIcon name="copy" size={14} />
+                  <TriageIcon name="copy" size={13} />
                   <span>Copy AI prompt</span>
                 </>
               )}
@@ -340,22 +354,22 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             <button
               type="button"
               onClick={() => void invoke("open_in_explorer", { path: exportResult.bundleDir })}
-              className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
+              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <TriageIcon name="folder" size={14} />
+              <TriageIcon name="folder" size={13} />
               <span>Open folder</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Main Workspace: Left (Video + Timeline) | Right (Feedback Chat Sidebar) */}
+      {/* Main Workspace: Left (Video + Timeline) | Right (Feedback Sidebar) */}
       <div className="flex-1 min-h-0 flex">
         {/* Left column */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Video Preview Stage */}
-          <div className="flex-1 min-h-0 bg-[#070B14] flex items-center justify-center p-4 overflow-hidden">
-            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-lg overflow-hidden border border-slate-800 bg-black">
+          <div className="flex-1 min-h-0 bg-[#0A0A0A] flex items-center justify-center p-4 overflow-hidden">
+            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-[6px] overflow-hidden border border-white/[0.086] bg-black">
               <video
                 ref={videoRef}
                 src={videoUrl}
@@ -378,48 +392,48 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           </div>
 
           {/* Transport + Pinning Controls Bar */}
-          <div className="h-12 px-4 bg-[#0B1120] border-t border-slate-800/90 flex items-center justify-between gap-3 shrink-0">
+          <div className="h-11 px-4 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between gap-3 shrink-0">
             {/* Playback controls */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs - 1000)}
                 title="Back 1 second"
-                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <TriageIcon name="skip-back" size={16} />
+                <TriageIcon name="skip-back" size={14} />
               </button>
               <button
                 type="button"
                 onClick={togglePlay}
                 title="Play / Pause (Space)"
-                className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center transition-colors cursor-pointer"
+                className="btn-primary h-7 w-7 flex items-center justify-center cursor-pointer"
               >
                 {isPlaying ? (
-                  <TriageIcon name="pause" size={16} />
+                  <TriageIcon name="pause" size={14} />
                 ) : (
-                  <TriageIcon name="play" size={16} />
+                  <TriageIcon name="play" size={14} />
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs + 1000)}
                 title="Forward 1 second"
-                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <TriageIcon name="skip-forward" size={16} />
+                <TriageIcon name="skip-forward" size={14} />
               </button>
 
-              <span className="ml-2 font-mono text-xs tabular-nums text-slate-200">
+              <span className="ml-2 font-mono text-[12px] tabular-nums text-[#FAFAFA]">
                 {formatTime(currentTimeMs, true)}{" "}
-                <span className="text-slate-500">/ {formatTime(durationMs, true)}</span>
+                <span className="text-[#737373]">/ {formatTime(durationMs, true)}</span>
               </span>
 
               <button
                 type="button"
                 onClick={cycleSpeed}
                 title="Playback speed"
-                className="ml-1 h-7 px-2 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 font-mono text-[11px] tabular-nums text-slate-300 cursor-pointer"
+                className="btn-secondary ml-1 h-7 px-2 font-mono text-[11px] tabular-nums text-[#D4D4D4] cursor-pointer"
               >
                 {SPEEDS[speedIdx]}x
               </button>
@@ -429,25 +443,25 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 onClick={() => setLoopRange((v) => !v)}
                 disabled={!selectedRange}
                 title="Loop selected range"
-                className={`h-7 px-2 rounded-md border text-xs flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`h-7 px-2 rounded-[5px] border text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 ${
                   loopRange
-                    ? "bg-[#0EA5E9]/20 border-[#0EA5E9] text-sky-200"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
+                    : "bg-white/[0.043] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078]"
                 }`}
               >
-                <TriageIcon name="repeat" size={14} />
+                <TriageIcon name="repeat" size={13} />
               </button>
             </div>
 
             {/* Pin Start / Pin End Controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={handlePinStart}
-                className={`h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
                   pendingStartMs !== null
-                    ? "bg-[#0EA5E9]/20 border-[#0EA5E9] text-sky-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
+                    ? "bg-[#F59E0B]/[0.14] border-[#F59E0B]/45 text-[#FAFAFA]"
+                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
                 }`}
               >
                 <span>Pin start</span>
@@ -456,7 +470,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               <button
                 type="button"
                 onClick={handlePinEnd}
-                className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="btn-secondary h-7 px-2.5 text-[11px] text-[#D4D4D4] flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Pin end</span>
                 <span className="kbd">O</span>
@@ -473,13 +487,13 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                   setDrawTool((t) => (t === "rect" ? "none" : "rect"));
                 }}
                 title="Draw highlight box on paused frame"
-                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`h-7 px-2.5 rounded-[5px] border text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                   drawTool === "rect"
-                    ? "bg-[#F43F5E]/20 border-[#F43F5E] text-rose-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                    ? "bg-[#FF6568]/[0.14] border-[#FF6568]/50 text-[#FAFAFA]"
+                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
                 }`}
               >
-                <TriageIcon name="box" size={14} />
+                <TriageIcon name="box" size={13} className={drawTool === "rect" ? "text-[#FF6568]" : ""} />
                 <span>Box</span>
               </button>
               <button
@@ -490,13 +504,13 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                   setDrawTool((t) => (t === "arrow" ? "none" : "arrow"));
                 }}
                 title="Draw arrow on paused frame"
-                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`h-7 px-2.5 rounded-[5px] border text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
                   drawTool === "arrow"
-                    ? "bg-[#F43F5E]/20 border-[#F43F5E] text-rose-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
+                    ? "bg-[#FF6568]/[0.14] border-[#FF6568]/50 text-[#FAFAFA]"
+                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
                 }`}
               >
-                <TriageIcon name="arrow-up-right" size={14} />
+                <TriageIcon name="arrow-up-right" size={13} className={drawTool === "arrow" ? "text-[#FF6568]" : ""} />
                 <span>Arrow</span>
               </button>
               <button
@@ -504,15 +518,15 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 disabled={!selectedRange}
                 onClick={handlePinCurrentFrame}
                 title="Force-include this exact frame on export"
-                className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                className="btn-secondary h-7 px-2.5 text-[11px] text-[#D4D4D4] flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
-                <TriageIcon name="bookmark" size={14} />
+                <TriageIcon name="bookmark" size={13} />
                 <span>Pin frame</span>
               </button>
             </div>
           </div>
 
-          {/* CapCut-style Timeline */}
+          {/* CapCut-style Matte-Graphite Timeline */}
           <Timeline
             durationMs={durationMs}
             currentTimeMs={currentTimeMs}
@@ -525,12 +539,12 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           />
         </div>
 
-        {/* Right Sidebar: Feedback Chats */}
-        <aside className="w-88 shrink-0 border-l border-slate-800/90 bg-[#0F172A] flex flex-col">
-          <div className="h-12 px-4 border-b border-slate-800/90 flex items-center justify-between shrink-0">
+        {/* Right Sidebar: Feedback Notes */}
+        <aside className="w-88 shrink-0 border-l border-white/[0.086] bg-[#101010] flex flex-col">
+          <div className="h-11 px-4 border-b border-white/[0.086] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-slate-100">Feedback</span>
-              <span className="text-xs font-mono tabular-nums text-slate-400">
+              <span className="text-[13px] font-semibold text-[#FAFAFA]">Feedback</span>
+              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1]">
                 {draft.ranges.length}
               </span>
             </div>
@@ -543,18 +557,20 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                   Math.min(durationMs, currentTimeMs + 3000)
                 )
               }
-              className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
             >
-              <TriageIcon name="plus" size={14} />
+              <TriageIcon name="plus" size={13} />
               <span>Add here</span>
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
             {draft.ranges.length === 0 ? (
-              <div className="py-12 px-4 text-center text-xs text-slate-400 leading-relaxed">
+              <div className="py-12 px-4 text-center text-[12px] text-[#A1A1A1] leading-relaxed">
                 Scrub to a bug moment, press <span className="kbd">I</span> for start and{" "}
-                <span className="kbd">O</span> for end (or click <strong className="text-slate-200 font-medium">Add here</strong>) to attach a feedback note.
+                <span className="kbd">O</span> for end (or click{" "}
+                <strong className="text-[#FAFAFA] font-medium">Add here</strong>) to attach a
+                feedback note.
               </div>
             ) : (
               draft.ranges.map((range, idx) => {
@@ -566,14 +582,14 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                       setSelectedRangeId(range.id);
                       seekTo(range.startMs);
                     }}
-                    className={`p-3 rounded-xl border transition-colors cursor-pointer ${
+                    className={`p-3 rounded-[6px] border transition-colors cursor-pointer ${
                       isSelected
-                        ? "bg-slate-900 border-[#0EA5E9]/70"
-                        : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
+                        ? "bg-[#171717] border-white/[0.24]"
+                        : "bg-[#171717]/60 border-white/[0.086] hover:border-white/[0.149]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-mono tabular-nums text-sky-300 font-medium">
+                      <span className="text-[11px] font-mono tabular-nums text-[#FAFAFA] font-medium">
                         #{idx + 1} · {formatTime(range.startMs, true)} – {formatTime(range.endMs, true)}
                       </span>
                       <button
@@ -583,9 +599,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                           deleteRange(range.id);
                         }}
                         title="Remove feedback range"
-                        className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                        className="p-1 rounded-[4px] text-[#737373] hover:text-[#FF6568] hover:bg-white/[0.043] transition-colors cursor-pointer"
                       >
-                        <TriageIcon name="trash" size={14} />
+                        <TriageIcon name="trash" size={13} />
                       </button>
                     </div>
 
@@ -601,10 +617,10 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                               e.stopPropagation();
                               updateRange(range.id, { tag: active ? undefined : tag });
                             }}
-                            className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                            className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-medium transition-colors cursor-pointer ${
                               active
-                                ? "bg-slate-100 text-slate-950"
-                                : "bg-slate-800/90 text-slate-400 hover:text-slate-200"
+                                ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
+                                : "bg-[#262626] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA]"
                             }`}
                           >
                             {tag}
@@ -619,11 +635,11 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => updateRange(range.id, { comment: e.target.value })}
                       placeholder="Describe what went wrong and what should happen instead"
-                      className="w-full rounded-lg bg-slate-950/90 border border-slate-800 focus:border-[#0EA5E9] focus:outline-none px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 resize-y"
+                      className="w-full rounded-[5px] bg-[#202020] border border-white/[0.086] focus:border-white/[0.24] focus:outline-none px-2.5 py-2 text-[12px] text-[#FAFAFA] placeholder:text-[#737373] resize-y"
                     />
 
                     {(range.annotations.length > 0 || range.pinnedFrames.length > 0) && (
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
+                      <div className="mt-2 flex items-center justify-between text-[11px] text-[#A1A1A1] font-mono tabular-nums">
                         <span>
                           {range.annotations.length > 0
                             ? `${range.annotations.length} highlight${range.annotations.length === 1 ? "" : "s"}`
@@ -640,7 +656,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                               e.stopPropagation();
                               updateRange(range.id, { annotations: [] });
                             }}
-                            className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                            className="text-[#737373] hover:text-[#FF6568] cursor-pointer"
                           >
                             Clear marks
                           </button>

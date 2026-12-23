@@ -2,8 +2,56 @@
 
 :root {
   color-scheme: dark;
-  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+
+  /* Matte-graphite surface ramp */
+  --bg-base: #0a0a0a;
+  --bg-overlay: #101010;
+  --bg-surface: #171717;
+  --bg-elevated: #202020;
+  --bg-muted: #262626;
+  --bg-card-subtle: rgba(255, 255, 255, 0.024);
+
+  /* Interactive neutral fills */
+  --btn-secondary-bg: rgba(255, 255, 255, 0.043);
+  --btn-secondary-hover: rgba(255, 255, 255, 0.078);
+
+  /* Crisp 1px hairlines & borders */
+  --border-subtle: rgba(255, 255, 255, 0.086);
+  --border-strong: rgba(255, 255, 255, 0.149);
+
+  /* Monochrome text ramp */
+  --text-primary: #fafafa;
+  --text-secondary: #d4d4d4;
+  --text-muted: #a1a1a1;
+  --text-dim: #737373;
+
+  /* High-contrast monochrome primary CTA */
+  --cta-bg: #e5e5e5;
+  --cta-hover: #fafafa;
+  --cta-ink: #0a0a0a;
+
+  /* Restrained semantic accents */
+  --accent-emerald: #00bb7f;
+  --accent-emerald-soft: rgba(0, 187, 127, 0.11);
+  --accent-emerald-border: rgba(0, 187, 127, 0.3);
+  --accent-amber: #f59e0b;
+  --accent-amber-soft: rgba(245, 158, 11, 0.11);
+  --accent-amber-border: rgba(245, 158, 11, 0.3);
+  --accent-coral: #ff6568;
+  --accent-coral-dark: #cc4a4e;
+  --accent-coral-soft: rgba(255, 101, 104, 0.13);
+  --accent-coral-border: rgba(255, 101, 104, 0.36);
+
+  /* Typography */
+  --font-ui: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Consolas", ui-monospace, SFMono-Regular, monospace;
+
+  font-family: var(--font-ui);
+}
+
+@theme {
+  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Consolas", ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
@@ -13,11 +61,13 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
 }
 
 body.app-surface {
-  background-color: #0f172a;
-  color: #f1f5f9;
+  background-color: var(--bg-base);
+  color: var(--text-primary);
 }
 
 body.overlay-transparent {
@@ -36,21 +86,52 @@ body.overlay-edge {
   font-variant-numeric: tabular-nums;
 }
 
+.font-mono {
+  font-family: var(--font-mono);
+}
+
 .kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 1px 6px;
-  font-family: "Cascadia Mono", "JetBrains Mono", ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
-  line-height: 1.5;
-  color: #cbd5e1;
-  background-color: #1e293b;
-  border: 1px solid rgba(226, 232, 240, 0.14);
-  border-radius: 5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
 }
 
-/* Subtle slim scrollbars matching Nordic slate */
+.btn-primary {
+  background-color: var(--cta-bg);
+  color: var(--cta-ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  font-weight: 600;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--cta-hover);
+}
+
+.btn-secondary {
+  background-color: var(--btn-secondary-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  font-weight: 500;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background-color: var(--btn-secondary-hover);
+  border-color: var(--border-strong);
+}
+
+/* Matte-graphite slim scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -61,10 +142,10 @@ body.overlay-edge {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(255, 255, 255, 0.26);
 }
