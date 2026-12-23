@@ -1,5 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Circle, Clock, Film, MessageSquare, Trash2 } from "lucide-react";
+import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
 import { formatTime } from "../lib/format";
 
@@ -48,7 +48,7 @@ export function HomeView({
           onClick={onStartRecording}
           className="h-9 px-4 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-50 text-slate-950 text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer"
         >
-          <Circle className="w-3.5 h-3.5 fill-[#F43F5E] text-[#F43F5E]" />
+          <TriageIcon name="record" size={14} className="text-[#F43F5E]" />
           <span>{isStarting ? "Starting..." : "New recording"}</span>
         </button>
       </header>
@@ -84,7 +84,7 @@ export function HomeView({
                 onClick={onStartRecording}
                 className="h-10 px-5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] text-slate-950 text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
-                <Circle className="w-3.5 h-3.5 fill-[#F43F5E] text-[#F43F5E]" />
+                <TriageIcon name="record" size={14} className="text-[#F43F5E]" />
                 <span>Start first recording</span>
               </button>
 
@@ -122,7 +122,7 @@ export function HomeView({
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-slate-600">
-                          <Film className="w-7 h-7" strokeWidth={1.5} />
+                          <TriageIcon name="film" size={28} />
                         </div>
                       )}
                       <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/85 text-[11px] font-mono tabular-nums text-slate-200">
@@ -137,11 +137,11 @@ export function HomeView({
                         </div>
                         <div className="mt-1 flex items-center gap-3 text-xs text-slate-400">
                           <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <TriageIcon name="clock" size={14} />
                             {formatDate(session.createdAt)}
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                            <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <TriageIcon name="message" size={14} />
                             {session.ranges.length}
                           </span>
                         </div>
@@ -156,7 +156,7 @@ export function HomeView({
                         }}
                         className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                        <TriageIcon name="trash" size={16} />
                       </button>
                     </div>
                   </div>
