@@ -21,13 +21,13 @@ test("formatBytes formats zero, invalid, and scaled byte units", () => {
   assert.equal(formatBytes(1.25 * 1024 * 1024 * 1024), "1.25 GB");
 });
 
-test("buildPlainPrompt formats clean plain text with zero Markdown symbols", () => {
+test("buildPlainPrompt formats clean plain text for MP4 recordings with zero Markdown symbols", () => {
   const session: SessionData = {
     id: "2026-12-23_10-30-00",
     title: "Checkout Pass",
     createdAt: "2026-12-23T10:30:00+00:00",
     durationMs: 180_000,
-    videoPath: "C:\\recordings\\2026-12-23_10-30-00\\recording.webm",
+    videoPath: "Videos\\Triage\\Sessions\\triage_12-23-2026_10-30-00AM.mp4",
     ranges: [
       {
         id: "r1",
@@ -53,16 +53,53 @@ test("buildPlainPrompt formats clean plain text with zero Markdown symbols", () 
     prompt,
     [
       "Triage QA Feedback — Checkout Pass",
-      "Recording: C:\\recordings\\2026-12-23_10-30-00\\recording.webm",
+      "Recording: Videos\\Triage\\Sessions\\triage_12-23-2026_10-30-00AM.mp4",
       "Duration: 03:00",
       "",
-      "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
       "",
       "1. [01:22 – 01:47] · Bug",
       'Clicking "Apply Coupon" clears the shipping address dropdown instead of keeping my selection.',
       "",
       "2. [02:10 – 02:24] · UI",
       "The confirmation modal overflows on the right and hides the close button.",
+    ].join("\n")
+  );
+
+  assert.doesNotMatch(prompt, /[#*`>]/);
+});
+
+test("buildPlainPrompt formats WebM fallback recordings with the same format-agnostic instruction", () => {
+  const session: SessionData = {
+    id: "2026-12-23_10-45-00",
+    title: "Fallback Recording",
+    createdAt: "2026-12-23T10:45:00+00:00",
+    durationMs: 95_000,
+    videoPath: "Videos\\Triage\\Sessions\\triage_12-23-2026_10-45-00AM.webm",
+    ranges: [
+      {
+        id: "r1",
+        startMs: 12_000,
+        endMs: 24_000,
+        tag: "Behavior",
+        comment: "Saving settings resets the filter toggle.",
+      },
+    ],
+  };
+
+  const prompt = buildPlainPrompt(session);
+
+  assert.equal(
+    prompt,
+    [
+      "Triage QA Feedback — Fallback Recording",
+      "Recording: Videos\\Triage\\Sessions\\triage_12-23-2026_10-45-00AM.webm",
+      "Duration: 01:35",
+      "",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "",
+      "1. [00:12 – 00:24] · Behavior",
+      "Saving settings resets the filter toggle.",
     ].join("\n")
   );
 
@@ -94,7 +131,7 @@ test("buildPlainPrompt sorts ranges chronologically with stable endMs tie-break"
       "Recording: /recordings/sort-check.webm",
       "Duration: 03:20",
       "",
-      "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
       "",
       "1. [00:05 – 00:12] · Behavior",
       "Earliest range.",
@@ -124,7 +161,7 @@ test("buildPlainPrompt omits optional tags, trims comments, and handles empty co
     title: "Tag And Comment Edge Cases",
     createdAt: "2026-12-23T11:15:00+00:00",
     durationMs: 65_000,
-    videoPath: "/recordings/edge-cases.webm",
+    videoPath: "/recordings/edge-cases.mp4",
     ranges: [
       { id: "r1", startMs: 10_000, endMs: 15_000, comment: "   Trimmed note.   " },
       { id: "r2", startMs: 20_000, endMs: 25_000, tag: "Bug", comment: "   \n\t  " },
@@ -138,10 +175,10 @@ test("buildPlainPrompt omits optional tags, trims comments, and handles empty co
     prompt,
     [
       "Triage QA Feedback — Tag And Comment Edge Cases",
-      "Recording: /recordings/edge-cases.webm",
+      "Recording: /recordings/edge-cases.mp4",
       "Duration: 01:05",
       "",
-      "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
       "",
       "1. [00:10 – 00:15]",
       "Trimmed note.",
@@ -175,7 +212,7 @@ test("buildPlainPrompt handles empty ranges cleanly with no trailing junk", () =
       "Recording: /recordings/empty.webm",
       "Duration: 00:42",
       "",
-      "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
     ].join("\n")
   );
   assert.ok(!prompt.endsWith("\n"));

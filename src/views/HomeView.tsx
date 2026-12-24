@@ -62,7 +62,7 @@ export function HomeView({
           <button
             type="button"
             onClick={() => void handleOpenVideosFolder()}
-            title="Open saved videos folder"
+            title="Open Videos\Triage\Sessions folder"
             className="btn-secondary h-8 px-3 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
           >
             <TriageIcon name="folder" size={14} className="text-[#A1A1A1]" />
@@ -97,7 +97,9 @@ export function HomeView({
             />
             <span>{isStarting ? "Selecting screen" : "Ready"}</span>
           </div>
-          <div className="text-[11px] text-[#737373] mt-0.5">Local disk only</div>
+          <div className="text-[11px] font-mono text-[#737373] mt-0.5 truncate">
+            MP4 · Videos\Triage\Sessions
+          </div>
         </div>
 
         <div className="px-5 py-3 border-b sm:border-b-0 sm:border-r border-white/[0.086]">
@@ -139,9 +141,11 @@ export function HomeView({
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] mt-1.5 shrink-0" />
               <div>
                 <strong className="font-semibold text-[#FAFAFA]">Local recording setup:</strong>{" "}
-                Choose the screen or window to record in the system dialog. Triage records strictly
-                to your local disk (nothing is shared or uploaded) and opens the saved video in the
-                Editor as soon as you click <strong className="text-[#FAFAFA]">Stop</strong>.
+                Choose the screen or window to record in the system dialog. Triage saves an MP4
+                video (WebM fallback) directly to{" "}
+                <span className="font-mono text-[#FAFAFA]">Videos\Triage\Sessions</span> on your
+                local disk (nothing is shared or uploaded) and opens it in the Editor as soon as
+                you click <strong className="text-[#FAFAFA]">Stop</strong>.
               </div>
             </div>
           )}
@@ -166,11 +170,14 @@ export function HomeView({
                   TRIAGE
                 </h1>
                 <p className="text-[13px] text-[#A1A1A1] leading-relaxed max-w-lg mb-6">
-                  Record any screen or window silently to local disk with a thin coral edge border
-                  and floating Stop pill. Nothing is shared or uploaded. Stop when done and Triage
-                  opens your saved recording in the timeline Editor so you can pin{" "}
-                  <span className="font-mono text-[#D4D4D4]">[start, end]</span> ranges, write
-                  feedback, and click <strong className="font-medium text-[#FAFAFA]">Prompt Ready</strong>{" "}
+                  Record any screen or window silently as MP4 (WebM fallback) directly into{" "}
+                  <span className="font-mono text-[#D4D4D4]">
+                    Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4
+                  </span>{" "}
+                  with internal metadata kept separate and nothing uploaded. Open saved videos
+                  anytime from <strong className="font-medium text-[#FAFAFA]">Videos folder</strong>
+                  , pin <span className="font-mono text-[#D4D4D4]">[start, end]</span> ranges in the
+                  Editor, and click <strong className="font-medium text-[#FAFAFA]">Prompt Ready</strong>{" "}
                   to copy a clean prompt for Claude Code, Antigravity, or Codex.
                 </p>
 
@@ -192,8 +199,9 @@ export function HomeView({
                     <span>1. Record silently</span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
-                    Capture your screen or window locally with a non-intrusive coral border and
-                    floating Stop pill.
+                    Capture locally as MP4 (WebM fallback) in{" "}
+                    <span className="font-mono text-[#D4D4D4]">Videos\Triage\Sessions</span> with a
+                    coral border and floating Stop pill.
                   </p>
                 </div>
                 <div className="p-4">
@@ -271,7 +279,7 @@ export function HomeView({
 
                       <button
                         type="button"
-                        title="Delete recording"
+                        title="Delete recording and video file"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeleteSession(session.id);
@@ -292,7 +300,7 @@ export function HomeView({
       {/* Quiet Bottom Version Footer */}
       <footer className="h-9 px-5 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between text-[11px] text-[#737373] shrink-0">
         <span className="font-mono tabular-nums">Triage v{pkg.version}</span>
-        <span>Local-only capture · Nothing uploaded</span>
+        <span>Local MP4 capture · Videos\Triage\Sessions · Nothing uploaded</span>
       </footer>
     </div>
   );

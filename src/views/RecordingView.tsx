@@ -87,8 +87,8 @@ export function RecordingView({
 
             <p className="text-[12px] leading-relaxed text-[#A1A1A1]">
               {isStopping
-                ? "Finishing the video file. It opens in the editor as soon as it is saved."
-                : "Triage is saving a video file on this computer. Nothing is uploaded or shared. The coral screen border and REC pill are excluded from the video. Stop here or on the REC pill to open the recording in the editor."}
+                ? "Finishing the video file in Videos\\Triage\\Sessions. It opens in the editor as soon as it is saved."
+                : "Triage is saving an MP4 video (WebM fallback) locally in Videos\\Triage\\Sessions. Nothing is uploaded or shared. The coral screen border and REC pill are excluded from the video. Stop here or on the REC pill to open the recording in the editor."}
             </p>
 
             <button
