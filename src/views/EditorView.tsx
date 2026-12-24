@@ -1,17 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
 import type {
-  ExportResult,
   FeedbackRange,
   FeedbackTag,
-  FrameAnnotation,
   SessionData,
 } from "../types/session";
 import { clamp, formatTime } from "../lib/format";
-import { buildAgentPrompt, exportSessionBundle } from "../lib/exporter";
+import { buildPlainPrompt } from "../lib/prompt";
 import { Timeline } from "../components/Timeline";
-import { AnnotationOverlay, type DrawTool } from "../components/AnnotationOverlay";
 import { TriageIcon } from "../components/TriageIcon";
 
 interface EditorViewProps {
@@ -34,10 +30,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   const [loopRange, setLoopRange] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
   const [pendingStartMs, setPendingStartMs] = useState<number | null>(null);
-  const [drawTool, setDrawTool] = useState<DrawTool>("none");
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
-  const [exporting, setExporting] = useState<{ current: number; total: number } | null>(null);
-  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,8 +90,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
       startMs: Math.round(a),
       endMs: Math.round(b),
       comment: "",
-      annotations: [],
-      pinnedFrames: [],
     };
     commitDraft((prev) => ({
       ...prev,
@@ -135,23 +126,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     if (selectedRangeId === id) {
       setSelectedRangeId(null);
     }
-  };
-
-  const handleAddAnnotation = (annotation: FrameAnnotation) => {
-    if (!selectedRange) return;
-    updateRange(selectedRange.id, {
-      annotations: [...selectedRange.annotations, annotation],
-    });
-    setDrawTool("none");
-  };
-
-  const handlePinCurrentFrame = () => {
-    if (!selectedRange) return;
-    const ts = clamp(Math.round(currentTimeMs), selectedRange.startMs, selectedRange.endMs);
-    if (selectedRange.pinnedFrames.some((p) => Math.abs(p - ts) < 200)) return;
-    updateRange(selectedRange.id, {
-      pinnedFrames: [...selectedRange.pinnedFrames, ts].sort((a, b) => a - b),
-    });
   };
 
   // Keyboard shortcuts (ignored while typing in an input or textarea)
@@ -212,45 +186,19 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  const handleExport = async () => {
+  const handleCopyPrompt = async () => {
     if (draft.ranges.length === 0) {
-      setError("Pin at least one [start, end] feedback range before exporting.");
+      setError("Pin at least one [start, end] feedback range before copying a prompt.");
       return;
     }
     setError(null);
     try {
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: "Choose folder to export Triage AI feedback bundle",
-        defaultPath: draft.lastExportDir ?? undefined,
-      });
-      if (!selected || typeof selected !== "string") return;
-
-      setExporting({ current: 0, total: 1 });
-      const result = await exportSessionBundle(videoUrl, draft, selected, (current, total) => {
-        setExporting({ current, total });
-      });
-
-      commitDraft((prev) => ({ ...prev, lastExportDir: selected }));
-      setExportResult(result);
-
-      const prompt = buildAgentPrompt(result.feedbackPath);
-      await navigator.clipboard.writeText(prompt).catch(() => {});
+      await navigator.clipboard.writeText(buildPlainPrompt(draft));
       setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 3000);
+      window.setTimeout(() => setCopiedPrompt(false), 2000);
     } catch (err) {
-      setError(`Export failed: ${String(err)}`);
-    } finally {
-      setExporting(null);
+      setError(`Could not copy prompt: ${String(err)}`);
     }
-  };
-
-  const handleCopyPrompt = async () => {
-    if (!exportResult) return;
-    await navigator.clipboard.writeText(buildAgentPrompt(exportResult.feedbackPath));
-    setCopiedPrompt(true);
-    window.setTimeout(() => setCopiedPrompt(false), 2000);
   };
 
   return (
@@ -291,21 +239,26 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={exporting !== null}
-            onClick={handleExport}
+            disabled={draft.ranges.length === 0}
+            onClick={handleCopyPrompt}
             className="btn-primary h-7 px-3 disabled:opacity-60 text-[12px] flex items-center gap-1.5 cursor-pointer"
           >
-            <TriageIcon name="download" size={13} />
-            <span>
-              {exporting
-                ? `Extracting ${exporting.current}/${exporting.total}`
-                : "Export for AI"}
-            </span>
+            {copiedPrompt ? (
+              <>
+                <TriageIcon name="check" size={13} />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <TriageIcon name="copy" size={13} />
+                <span>Copy Prompt</span>
+              </>
+            )}
           </button>
         </div>
       </header>
 
-      {/* Optional Error / Export Confirmation Banner */}
+      {/* Optional Error Banner */}
       {error && (
         <div className="px-4 py-2 bg-[#FF6568]/[0.11] border-b border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 min-w-0">
@@ -320,46 +273,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             <TriageIcon name="x" size={12} />
             <span>Dismiss</span>
           </button>
-        </div>
-      )}
-
-      {exportResult && (
-        <div className="px-4 py-2 bg-[#00BB7F]/[0.1] border-b border-[#00BB7F]/30 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2 truncate">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00BB7F] shrink-0" />
-            <span className="truncate">
-              Exported <span className="font-mono tabular-nums">{exportResult.frameCount}</span>{" "}
-              frames to{" "}
-              <span className="font-mono text-[#00BB7F]">{exportResult.feedbackPath}</span>
-            </span>
-          </span>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyPrompt}
-              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {copiedPrompt ? (
-                <>
-                  <TriageIcon name="check" size={13} className="text-[#00BB7F]" />
-                  <span>Prompt copied</span>
-                </>
-              ) : (
-                <>
-                  <TriageIcon name="copy" size={13} />
-                  <span>Copy AI prompt</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void invoke("open_in_explorer", { path: exportResult.bundleDir })}
-              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <TriageIcon name="folder" size={13} />
-              <span>Open folder</span>
-            </button>
-          </div>
         </div>
       )}
 
@@ -380,14 +293,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 onClick={togglePlay}
                 className="max-w-full max-h-full block cursor-pointer"
               />
-              {selectedRange && (
-                <AnnotationOverlay
-                  tool={drawTool}
-                  currentTimeMs={currentTimeMs}
-                  annotations={selectedRange.annotations}
-                  onAddAnnotation={handleAddAnnotation}
-                />
-              )}
             </div>
           </div>
 
@@ -474,54 +379,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               >
                 <span>Pin end</span>
                 <span className="kbd">O</span>
-              </button>
-            </div>
-
-            {/* Frame Draw / Extra Frame Pin Controls (active when a range is selected) */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={() => {
-                  videoRef.current?.pause();
-                  setDrawTool((t) => (t === "rect" ? "none" : "rect"));
-                }}
-                title="Draw highlight box on paused frame"
-                className={`h-7 px-2.5 rounded-[5px] border text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
-                  drawTool === "rect"
-                    ? "bg-[#FF6568]/[0.14] border-[#FF6568]/50 text-[#FAFAFA]"
-                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
-                }`}
-              >
-                <TriageIcon name="box" size={13} className={drawTool === "rect" ? "text-[#FF6568]" : ""} />
-                <span>Box</span>
-              </button>
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={() => {
-                  videoRef.current?.pause();
-                  setDrawTool((t) => (t === "arrow" ? "none" : "arrow"));
-                }}
-                title="Draw arrow on paused frame"
-                className={`h-7 px-2.5 rounded-[5px] border text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
-                  drawTool === "arrow"
-                    ? "bg-[#FF6568]/[0.14] border-[#FF6568]/50 text-[#FAFAFA]"
-                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
-                }`}
-              >
-                <TriageIcon name="arrow-up-right" size={13} className={drawTool === "arrow" ? "text-[#FF6568]" : ""} />
-                <span>Arrow</span>
-              </button>
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={handlePinCurrentFrame}
-                title="Force-include this exact frame on export"
-                className="btn-secondary h-7 px-2.5 text-[11px] text-[#D4D4D4] flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-              >
-                <TriageIcon name="bookmark" size={13} />
-                <span>Pin frame</span>
               </button>
             </div>
           </div>
@@ -637,32 +494,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                       placeholder="Describe what went wrong and what should happen instead"
                       className="w-full rounded-[5px] bg-[#202020] border border-white/[0.086] focus:border-white/[0.24] focus:outline-none px-2.5 py-2 text-[12px] text-[#FAFAFA] placeholder:text-[#737373] resize-y"
                     />
-
-                    {(range.annotations.length > 0 || range.pinnedFrames.length > 0) && (
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-[#A1A1A1] font-mono tabular-nums">
-                        <span>
-                          {range.annotations.length > 0
-                            ? `${range.annotations.length} highlight${range.annotations.length === 1 ? "" : "s"}`
-                            : ""}
-                          {range.annotations.length > 0 && range.pinnedFrames.length > 0 ? " · " : ""}
-                          {range.pinnedFrames.length > 0
-                            ? `${range.pinnedFrames.length} pinned frame${range.pinnedFrames.length === 1 ? "" : "s"}`
-                            : ""}
-                        </span>
-                        {range.annotations.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              updateRange(range.id, { annotations: [] });
-                            }}
-                            className="text-[#737373] hover:text-[#FF6568] cursor-pointer"
-                          >
-                            Clear marks
-                          </button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
               })

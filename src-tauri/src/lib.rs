@@ -7,7 +7,6 @@ use tauri::{Emitter, Manager, WindowEvent};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .manage(RecorderState::default())
         .on_window_event(|window, event| {
             let app = window.app_handle();
@@ -54,8 +53,6 @@ pub fn run() {
             storage::list_sessions,
             storage::save_session,
             storage::delete_session,
-            storage::export_ai_bundle,
-            storage::open_in_explorer,
             overlay::start_recording_overlays,
             overlay::stop_recording_overlays,
             overlay::request_stop_recording,
