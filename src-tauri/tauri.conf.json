@@ -42,7 +42,7 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$APPDATA/**", "$APPLOCALDATA/**"]
+        "scope": ["$APPDATA/**", "$APPLOCALDATA/**", "$VIDEO/Triage/Sessions/**"]
       }
     }
   },
