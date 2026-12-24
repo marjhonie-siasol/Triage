@@ -37,16 +37,32 @@ export interface RecordingStatus {
 const RECORDER_STOP_TIMEOUT_MS = 5000;
 const THUMBNAIL_TIMEOUT_MS = 3000;
 
-function pickMimeType(): string {
-  const candidates = [
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-  ];
-  for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) return type;
+export interface RecordingFormat {
+  mimeType: string;
+  extension: "mp4" | "webm";
+}
+
+const RECORDING_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
+  { mimeType: "video/mp4;codecs=avc1.42E01E", extension: "mp4" },
+  { mimeType: "video/mp4;codecs=avc1", extension: "mp4" },
+  { mimeType: "video/mp4", extension: "mp4" },
+  { mimeType: "video/webm;codecs=vp9", extension: "webm" },
+  { mimeType: "video/webm;codecs=vp8", extension: "webm" },
+  { mimeType: "video/webm", extension: "webm" },
+];
+
+export function pickRecordingFormat(
+  isTypeSupported: (mimeType: string) => boolean = (type) =>
+    typeof MediaRecorder !== "undefined" &&
+    typeof MediaRecorder.isTypeSupported === "function" &&
+    MediaRecorder.isTypeSupported(type)
+): RecordingFormat {
+  for (const candidate of RECORDING_FORMAT_CANDIDATES) {
+    if (isTypeSupported(candidate.mimeType)) {
+      return candidate;
+    }
   }
-  return "";
+  return { mimeType: "", extension: "webm" };
 }
 
 /** Resolves with `fallback` if `promise` has not settled within `ms`. Never rejects. */
@@ -82,7 +98,13 @@ async function captureThumbnail(stream: MediaStream): Promise<string | null> {
   try {
     video.srcObject = stream;
     video.muted = true;
+    video.playsInline = true;
     await video.play();
+    if (video.readyState < 2) {
+      await new Promise<void>((resolve) => {
+        video.addEventListener("loadeddata", () => resolve(), { once: true });
+      });
+    }
     const w = Math.min(480, video.videoWidth || 480);
     const h = Math.round(w * ((video.videoHeight || 270) / (video.videoWidth || 480)));
     const canvas = document.createElement("canvas");
@@ -107,9 +129,50 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
   });
   const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
 
+  let format = pickRecordingFormat();
+  let recorder: MediaRecorder;
+  try {
+    recorder = format.mimeType
+      ? new MediaRecorder(stream, {
+          mimeType: format.mimeType,
+          videoBitsPerSecond: 3_000_000,
+        })
+      : new MediaRecorder(stream);
+  } catch (err) {
+    if (format.extension === "mp4") {
+      const webmFallback = pickRecordingFormat(
+        (type) =>
+          type.startsWith("video/webm") &&
+          typeof MediaRecorder !== "undefined" &&
+          typeof MediaRecorder.isTypeSupported === "function" &&
+          MediaRecorder.isTypeSupported(type)
+      );
+      try {
+        format = webmFallback;
+        recorder = format.mimeType
+          ? new MediaRecorder(stream, {
+              mimeType: format.mimeType,
+              videoBitsPerSecond: 3_000_000,
+            })
+          : new MediaRecorder(stream);
+      } catch (fallbackErr) {
+        stopTracks();
+        throw fallbackErr;
+      }
+    } else {
+      stopTracks();
+      throw err;
+    }
+  }
+
+  let extension: "mp4" | "webm" = format.extension;
+  if (!format.mimeType && recorder.mimeType.toLowerCase().includes("mp4")) {
+    extension = "mp4";
+  }
+
   let started: StartedRecording;
   try {
-    started = await invoke<StartedRecording>("start_session_recording");
+    started = await invoke<StartedRecording>("start_session_recording", { extension });
   } catch (err) {
     stopTracks();
     throw err;
@@ -117,18 +180,6 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
 
   // Grab the thumbnail while the main window is still visible; bounded so Stop can't hang on it.
   const thumbPromise = settleWithin(captureThumbnail(stream), THUMBNAIL_TIMEOUT_MS, null);
-
-  let recorder: MediaRecorder;
-  try {
-    const mimeType = pickMimeType();
-    recorder = mimeType
-      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
-      : new MediaRecorder(stream);
-  } catch (err) {
-    stopTracks();
-    await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
-    throw err;
-  }
 
   const startedAt = Date.now();
   let bytesWritten = 0;

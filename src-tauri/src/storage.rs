@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::Local;
+use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -10,13 +10,14 @@ use tauri::{AppHandle, Manager};
 
 pub struct ActiveWriter {
     pub file: File,
+    pub video_path: PathBuf,
     pub bytes_written: u64,
 }
 
 pub enum RecordingEntry {
     Active(ActiveWriter),
     /// Keeps the session ID protected from orphan pruning while closing/finalizing on disk.
-    Finalizing,
+    Finalizing(PathBuf),
 }
 
 pub type ActiveRecordings = HashMap<String, RecordingEntry>;
@@ -73,6 +74,87 @@ fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+pub(crate) fn videos_sessions_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = match app.path().video_dir() {
+        Ok(base) => base.join("Triage").join("Sessions"),
+        Err(_) => app
+            .path()
+            .app_data_dir()
+            .map_err(|e| format!("Failed to resolve video or app data dir: {e}"))?
+            .join("videos"),
+    };
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create video sessions dir: {e}"))?;
+    Ok(dir)
+}
+
+pub(crate) fn validate_video_extension(ext: Option<&str>) -> Result<&'static str, String> {
+    match ext {
+        None => Ok("mp4"),
+        Some(raw) => match raw.to_ascii_lowercase().as_str() {
+            "mp4" => Ok("mp4"),
+            "webm" => Ok("webm"),
+            other => Err(format!(
+                "Unsupported video extension '{other}': only 'mp4' and 'webm' are allowed"
+            )),
+        },
+    }
+}
+
+pub(crate) fn format_video_stem(dt: DateTime<Local>) -> String {
+    dt.format("triage_%m-%d-%Y_%I-%M-%S%p").to_string()
+}
+
+pub(crate) fn unique_video_path(videos_dir: &Path, dt: DateTime<Local>, ext: &str) -> PathBuf {
+    let stem = format_video_stem(dt);
+    let base = videos_dir.join(format!("{stem}.{ext}"));
+    if !base.exists() {
+        return base;
+    }
+    let mut suffix: u32 = 2;
+    loop {
+        let candidate = videos_dir.join(format!("{stem}-{suffix}.{ext}"));
+        if !candidate.exists() {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
+pub(crate) fn resolve_contained_video_path(
+    candidate: &Path,
+    allowed_dirs: &[&Path],
+) -> Option<PathBuf> {
+    if candidate.as_os_str().is_empty() {
+        return None;
+    }
+    let canon_candidate = fs::canonicalize(candidate).ok()?;
+    if !canon_candidate.is_file() {
+        return None;
+    }
+    for allowed_dir in allowed_dirs {
+        if let Ok(canon_allowed) = fs::canonicalize(allowed_dir) {
+            if canon_candidate != canon_allowed && canon_candidate.starts_with(&canon_allowed) {
+                return Some(canon_candidate);
+            }
+        }
+    }
+    None
+}
+
+fn unique_session_id(root: &Path, base_id: &str) -> String {
+    if !root.join(base_id).exists() {
+        return base_id.to_string();
+    }
+    let mut suffix: u32 = 2;
+    loop {
+        let candidate = format!("{base_id}-{suffix}");
+        if !root.join(&candidate).exists() {
+            return candidate;
+        }
+        suffix = suffix.saturating_add(1);
+    }
+}
+
 fn validate_segment(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.len() > 120
@@ -113,28 +195,39 @@ impl Drop for ActiveCleanupGuard<'_> {
 }
 
 fn start_recording_in(
-    root: &Path,
+    sessions_root: &Path,
+    videos_dir: &Path,
     state: &RecorderState,
     id: String,
+    started_at: DateTime<Local>,
+    extension: Option<&str>,
 ) -> Result<StartedRecording, String> {
     validate_segment(&id)?;
+    let ext = validate_video_extension(extension)?;
     let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
 
-    let dir = root.join(&id);
-    fs::create_dir_all(&dir).map_err(|e| format!("Failed creating session dir: {e}"))?;
+    fs::create_dir_all(videos_dir)
+        .map_err(|e| format!("Failed creating video sessions dir: {e}"))?;
 
-    let video_path = dir.join("recording.webm");
+    let video_path = unique_video_path(videos_dir, started_at, ext);
     let file = OpenOptions::new()
-        .create(true)
+        .create_new(true)
         .write(true)
-        .truncate(true)
         .open(&video_path)
         .map_err(|e| format!("Failed creating recording file: {e}"))?;
+
+    let dir = sessions_root.join(&id);
+    if let Err(e) = fs::create_dir_all(&dir) {
+        drop(file);
+        let _ = fs::remove_file(&video_path);
+        return Err(format!("Failed creating session dir: {e}"));
+    }
 
     guard.insert(
         id.clone(),
         RecordingEntry::Active(ActiveWriter {
             file,
+            video_path: video_path.clone(),
             bytes_written: 0,
         }),
     );
@@ -169,7 +262,7 @@ fn append_chunk_bytes(
 }
 
 fn finish_recording_in(
-    root: &Path,
+    sessions_root: &Path,
     state: &RecorderState,
     session_id: String,
     duration_ms: u64,
@@ -181,20 +274,38 @@ fn finish_recording_in(
         session_id: session_id.clone(),
     };
 
-    {
+    let video_path = {
         let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-        let previous = guard.insert(session_id.clone(), RecordingEntry::Finalizing);
-        if let Some(RecordingEntry::Active(mut writer)) = previous {
-            let _ = writer.file.flush();
-            let _ = writer.file.sync_all();
-            // Drop writer here so the OS file handle closes before any directory removal.
+        match guard.remove(&session_id) {
+            Some(RecordingEntry::Active(mut writer)) => {
+                let _ = writer.file.flush();
+                let _ = writer.file.sync_all();
+                let path = writer.video_path.clone();
+                // Drop writer here so the OS file handle closes before any file/dir removal.
+                drop(writer);
+                guard.insert(
+                    session_id.clone(),
+                    RecordingEntry::Finalizing(path.clone()),
+                );
+                path
+            }
+            Some(RecordingEntry::Finalizing(path)) => {
+                guard.insert(
+                    session_id.clone(),
+                    RecordingEntry::Finalizing(path.clone()),
+                );
+                path
+            }
+            None => return Err("No active recording for this session".into()),
         }
-    }
+    };
 
-    let dir = root.join(&session_id);
-    let video_path = dir.join("recording.webm");
+    let dir = sessions_root.join(&session_id);
     let file_size = fs::metadata(&video_path).map(|m| m.len()).unwrap_or(0);
     if file_size == 0 {
+        if video_path.exists() {
+            let _ = fs::remove_file(&video_path);
+        }
         if dir.exists() {
             let _ = fs::remove_dir_all(&dir);
         }
@@ -233,22 +344,65 @@ fn finish_recording_in(
 }
 
 fn abort_recording_in(
-    root: &Path,
+    sessions_root: &Path,
     state: &RecorderState,
     session_id: &str,
 ) -> Result<(), String> {
     validate_segment(session_id)?;
-    {
+    let video_path = {
         let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-        if let Some(RecordingEntry::Active(mut writer)) = guard.remove(session_id) {
-            let _ = writer.file.flush();
-            // Drop writer here so the OS file handle closes before removing the directory.
+        match guard.remove(session_id) {
+            Some(RecordingEntry::Active(mut writer)) => {
+                let _ = writer.file.flush();
+                let path = writer.video_path.clone();
+                // Drop writer here so the OS file handle closes before removing the file/directory.
+                drop(writer);
+                Some(path)
+            }
+            Some(RecordingEntry::Finalizing(path)) => Some(path),
+            None => None,
+        }
+    };
+
+    let dir = sessions_root.join(session_id);
+    if !dir.join("session.json").is_file() {
+        if let Some(vp) = video_path {
+            if vp.exists() {
+                fs::remove_file(&vp)
+                    .map_err(|e| format!("Failed cleaning up aborted video: {e}"))?;
+            }
+        }
+        if dir.exists() {
+            fs::remove_dir_all(&dir)
+                .map_err(|e| format!("Failed cleaning up aborted session: {e}"))?;
         }
     }
+    Ok(())
+}
 
-    let dir = root.join(session_id);
-    if dir.exists() && !dir.join("session.json").is_file() {
-        fs::remove_dir_all(&dir).map_err(|e| format!("Failed cleaning up aborted session: {e}"))?;
+fn delete_session_in(
+    sessions_root: &Path,
+    videos_dir: &Path,
+    session_id: &str,
+) -> Result<(), String> {
+    validate_segment(session_id)?;
+    let dir = sessions_root.join(session_id);
+    let meta_path = dir.join("session.json");
+    if meta_path.is_file() {
+        if let Ok(raw) = fs::read_to_string(&meta_path) {
+            if let Ok(session) = serde_json::from_str::<SessionData>(&raw) {
+                let video_path = PathBuf::from(&session.video_path);
+                if let Some(safe_path) =
+                    resolve_contained_video_path(&video_path, &[videos_dir, &dir])
+                {
+                    fs::remove_file(&safe_path)
+                        .map_err(|e| format!("Failed deleting session video: {e}"))?;
+                }
+            }
+        }
+    }
+    if dir.exists() {
+        fs::remove_dir_all(&dir).map_err(|e| format!("Failed deleting session: {e}"))?;
     }
     Ok(())
 }
@@ -293,10 +447,14 @@ fn list_sessions_in(root: &Path, state: &RecorderState) -> Result<Vec<SessionDat
 pub fn start_session_recording(
     app: AppHandle,
     state: tauri::State<'_, RecorderState>,
+    extension: Option<String>,
 ) -> Result<StartedRecording, String> {
     let root = sessions_root(&app)?;
-    let id = Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    start_recording_in(&root, &state, id)
+    let videos_dir = videos_sessions_dir(&app)?;
+    let now = Local::now();
+    let base_id = now.format("%Y-%m-%d_%H-%M-%S").to_string();
+    let id = unique_session_id(&root, &base_id);
+    start_recording_in(&root, &videos_dir, &state, id, now, extension.as_deref())
 }
 
 #[tauri::command]
@@ -351,45 +509,70 @@ pub fn save_session(app: AppHandle, session: SessionData) -> Result<(), String> 
 
 #[tauri::command]
 pub fn delete_session(app: AppHandle, session_id: String) -> Result<(), String> {
-    let dir = session_dir(&app, &session_id)?;
-    if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| format!("Failed deleting session: {e}"))?;
-    }
-    Ok(())
+    let root = sessions_root(&app)?;
+    let videos_dir = videos_sessions_dir(&app)?;
+    delete_session_in(&root, &videos_dir, &session_id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-    struct TempSessionsRoot(PathBuf);
+    struct TempStorageEnv {
+        base: PathBuf,
+        sessions_root: PathBuf,
+        videos_dir: PathBuf,
+    }
 
-    impl TempSessionsRoot {
+    impl TempStorageEnv {
         fn new(label: &str) -> Self {
             let seq = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!(
+            let base = std::env::temp_dir().join(format!(
                 "triage_storage_test_{}_{}_{}",
                 label,
                 std::process::id(),
                 seq
             ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).expect("create temp sessions root");
-            Self(dir)
+            let _ = fs::remove_dir_all(&base);
+            let sessions_root = base.join("appdata").join("sessions");
+            let videos_dir = base.join("Videos").join("Triage").join("Sessions");
+            fs::create_dir_all(&sessions_root).expect("create temp sessions root");
+            fs::create_dir_all(&videos_dir).expect("create temp videos dir");
+            Self {
+                base,
+                sessions_root,
+                videos_dir,
+            }
         }
 
-        fn path(&self) -> &Path {
-            &self.0
+        fn sessions_root(&self) -> &Path {
+            &self.sessions_root
+        }
+
+        fn videos_dir(&self) -> &Path {
+            &self.videos_dir
+        }
+
+        fn base(&self) -> &Path {
+            &self.base
         }
     }
 
-    impl Drop for TempSessionsRoot {
+    impl Drop for TempStorageEnv {
         fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
+            let _ = fs::remove_dir_all(&self.base);
         }
+    }
+
+    fn local_dt(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> DateTime<Local> {
+        Local
+            .with_ymd_and_hms(year, month, day, hour, min, sec)
+            .single()
+            .expect("valid local datetime")
     }
 
     #[test]
@@ -403,15 +586,82 @@ mod tests {
     }
 
     #[test]
-    fn append_recording_chunk_flushes_and_accumulates_bytes_written() {
-        let root = TempSessionsRoot::new("bytes");
-        let state = RecorderState::default();
-        let id = "2026-12-23_12-00-01".to_string();
+    fn validates_video_extensions_strictly() {
+        assert_eq!(validate_video_extension(None).expect("default mp4"), "mp4");
+        assert_eq!(validate_video_extension(Some("mp4")).expect("mp4"), "mp4");
+        assert_eq!(validate_video_extension(Some("MP4")).expect("MP4"), "mp4");
+        assert_eq!(validate_video_extension(Some("Mp4")).expect("Mp4"), "mp4");
+        assert_eq!(
+            validate_video_extension(Some("webm")).expect("webm"),
+            "webm"
+        );
+        assert_eq!(
+            validate_video_extension(Some("WEBM")).expect("WEBM"),
+            "webm"
+        );
 
-        let started = start_recording_in(root.path(), &state, id.clone()).expect("start recording");
+        for invalid in ["", ".mp4", "mkv", "mov", "avi", "../mp4", "mp4/evil", "mp4\\evil"] {
+            assert!(
+                validate_video_extension(Some(invalid)).is_err(),
+                "expected extension '{invalid}' to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn formats_12_hour_video_stem_and_handles_same_second_collisions() {
+        let env = TempStorageEnv::new("naming");
+        let pm_dt = local_dt(2026, 12, 24, 20, 5, 12);
+        let am_dt = local_dt(2026, 1, 5, 9, 4, 3);
+
+        assert_eq!(format_video_stem(pm_dt), "triage_12-24-2026_08-05-12PM");
+        assert_eq!(format_video_stem(am_dt), "triage_01-05-2026_09-04-03AM");
+
+        let first = unique_video_path(env.videos_dir(), pm_dt, "mp4");
+        assert_eq!(
+            first.file_name().and_then(|n| n.to_str()),
+            Some("triage_12-24-2026_08-05-12PM.mp4")
+        );
+        fs::write(&first, b"first").expect("write first");
+
+        let second = unique_video_path(env.videos_dir(), pm_dt, "mp4");
+        assert_eq!(
+            second.file_name().and_then(|n| n.to_str()),
+            Some("triage_12-24-2026_08-05-12PM-2.mp4")
+        );
+        fs::write(&second, b"second").expect("write second");
+
+        let third = unique_video_path(env.videos_dir(), pm_dt, "mp4");
+        assert_eq!(
+            third.file_name().and_then(|n| n.to_str()),
+            Some("triage_12-24-2026_08-05-12PM-3.mp4")
+        );
+    }
+
+    #[test]
+    fn append_recording_chunk_flushes_and_writes_video_into_videos_dir_only() {
+        let env = TempStorageEnv::new("bytes");
+        let state = RecorderState::default();
+        let id = "2026-12-24_20-05-12".to_string();
+        let dt = local_dt(2026, 12, 24, 20, 5, 12);
+
+        let started = start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            id.clone(),
+            dt,
+            Some("mp4"),
+        )
+        .expect("start recording");
         assert_eq!(started.id, id);
 
-        let total1 = append_chunk_bytes(&state, &id, b"webm").expect("chunk 1");
+        let expected_video = env
+            .videos_dir()
+            .join("triage_12-24-2026_08-05-12PM.mp4");
+        assert_eq!(PathBuf::from(&started.video_path), expected_video);
+
+        let total1 = append_chunk_bytes(&state, &id, b"ftyp").expect("chunk 1");
         assert_eq!(total1, 4);
         let total2 = append_chunk_bytes(&state, &id, b"0123456789").expect("chunk 2");
         assert_eq!(total2, 14);
@@ -419,85 +669,235 @@ mod tests {
         assert_eq!(total3, 20);
 
         // Chunks are flushed immediately so on-disk file length matches accumulated bytes.
-        let on_disk_len = fs::metadata(root.path().join(&id).join("recording.webm"))
+        let on_disk_len = fs::metadata(&expected_video)
             .expect("recording metadata")
             .len();
         assert_eq!(on_disk_len, 20);
 
-        let session = finish_recording_in(root.path(), &state, id.clone(), 2500, None)
-            .expect("finish recording");
+        let thumb_b64 = STANDARD.encode(b"fake-png-bytes");
+        let session = finish_recording_in(
+            env.sessions_root(),
+            &state,
+            id.clone(),
+            2500,
+            Some(thumb_b64),
+        )
+        .expect("finish recording");
         assert_eq!(session.id, id);
-        assert!(root.path().join(&id).join("session.json").is_file());
+        assert_eq!(PathBuf::from(&session.video_path), expected_video);
+        assert!(env.sessions_root().join(&id).join("session.json").is_file());
+        assert!(env.sessions_root().join(&id).join("thumb.png").is_file());
         assert!(state.active.lock().unwrap().is_empty());
+
+        // Videos/Triage/Sessions must contain ONLY video files.
+        let video_entries: Vec<String> = fs::read_dir(env.videos_dir())
+            .expect("read videos dir")
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        assert_eq!(video_entries, vec!["triage_12-24-2026_08-05-12PM.mp4"]);
     }
 
     #[test]
-    fn finish_session_recording_rejects_and_deletes_zero_byte_session() {
-        let root = TempSessionsRoot::new("zero_bytes");
+    fn finish_session_recording_rejects_and_deletes_zero_byte_video_and_session() {
+        let env = TempStorageEnv::new("zero_bytes");
         let state = RecorderState::default();
-        let id = "2026-12-23_12-05-00".to_string();
+        let id = "2026-12-24_12-05-00".to_string();
+        let dt = local_dt(2026, 12, 24, 12, 5, 0);
 
-        start_recording_in(root.path(), &state, id.clone()).expect("start recording");
-        let dir = root.path().join(&id);
+        let started = start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            id.clone(),
+            dt,
+            Some("mp4"),
+        )
+        .expect("start recording");
+        let dir = env.sessions_root().join(&id);
+        let video_path = PathBuf::from(&started.video_path);
         assert!(dir.is_dir());
+        assert!(video_path.is_file());
 
-        let err = finish_recording_in(root.path(), &state, id.clone(), 1200, None)
+        let err = finish_recording_in(env.sessions_root(), &state, id.clone(), 1200, None)
             .expect_err("0-byte recording must be rejected");
         assert!(
             err.contains("0 bytes written"),
             "expected clear 0-byte error message, got: {err}"
+        );
+        assert!(
+            !video_path.exists(),
+            "0-byte video file in Videos/Triage/Sessions should be removed"
         );
         assert!(!dir.exists(), "0-byte session directory should be removed");
         assert!(state.active.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn abort_session_recording_removes_partial_orphan_dir() {
-        let root = TempSessionsRoot::new("abort");
+    fn abort_session_recording_removes_partial_video_and_orphan_dir() {
+        let env = TempStorageEnv::new("abort");
         let state = RecorderState::default();
-        let id = "2026-12-23_12-10-00".to_string();
+        let id = "2026-12-24_12-10-00".to_string();
+        let dt = local_dt(2026, 12, 24, 12, 10, 0);
 
-        start_recording_in(root.path(), &state, id.clone()).expect("start recording");
+        let started = start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            id.clone(),
+            dt,
+            Some("webm"),
+        )
+        .expect("start recording");
         append_chunk_bytes(&state, &id, b"partial").expect("partial chunk");
-        let dir = root.path().join(&id);
+        let dir = env.sessions_root().join(&id);
+        let video_path = PathBuf::from(&started.video_path);
         assert!(dir.is_dir());
+        assert!(video_path.is_file());
 
-        abort_recording_in(root.path(), &state, &id).expect("abort recording");
+        abort_recording_in(env.sessions_root(), &state, &id).expect("abort recording");
+        assert!(
+            !video_path.exists(),
+            "aborted video file in Videos/Triage/Sessions should be deleted"
+        );
         assert!(!dir.exists(), "aborted session directory should be deleted");
         assert!(state.active.lock().unwrap().is_empty());
     }
 
     #[test]
-    fn list_sessions_prunes_stale_orphans_but_preserves_valid_and_active() {
-        let root = TempSessionsRoot::new("orphans");
+    fn delete_session_removes_video_and_metadata_and_guards_external_paths() {
+        let env = TempStorageEnv::new("delete");
         let state = RecorderState::default();
+        let id = "2026-12-24_20-15-00".to_string();
+        let dt = local_dt(2026, 12, 24, 20, 15, 0);
+
+        let started = start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            id.clone(),
+            dt,
+            Some("mp4"),
+        )
+        .expect("start recording");
+        append_chunk_bytes(&state, &id, b"video-payload").expect("write chunk");
+        let session = finish_recording_in(env.sessions_root(), &state, id.clone(), 4000, None)
+            .expect("finish recording");
+        let video_path = PathBuf::from(&started.video_path);
+        let meta_dir = env.sessions_root().join(&id);
+        assert!(video_path.is_file());
+        assert!(meta_dir.join("session.json").is_file());
+        assert_eq!(PathBuf::from(&session.video_path), video_path);
+
+        // Normal synced delete removes both the video in Videos/Triage/Sessions and the metadata dir.
+        delete_session_in(env.sessions_root(), env.videos_dir(), &id).expect("delete session");
+        assert!(!video_path.exists(), "video file should be deleted");
+        assert!(!meta_dir.exists(), "session metadata dir should be deleted");
+
+        // External file outside allowed directories must NEVER be deleted.
+        let external_file = env.base().join("external-important.mp4");
+        fs::write(&external_file, b"keep-me").expect("create external file");
+
+        let other_session_dir = env.sessions_root().join("2026-12-24_19-00-00");
+        fs::create_dir_all(&other_session_dir).expect("create other session dir");
+        let other_video = other_session_dir.join("recording.webm");
+        fs::write(&other_video, b"other-session-video").expect("create other session video");
+
+        let malicious_id = "2026-12-24_20-20-00";
+        let malicious_dir = env.sessions_root().join(malicious_id);
+        fs::create_dir_all(&malicious_dir).expect("create malicious session dir");
+
+        // Guard rejects direct external path, traversal path, and another session's folder.
+        let traversal_path = env
+            .videos_dir()
+            .join("..")
+            .join("..")
+            .join("..")
+            .join("external-important.mp4");
+        assert!(resolve_contained_video_path(&external_file, &[env.videos_dir(), &malicious_dir]).is_none());
+        assert!(resolve_contained_video_path(&traversal_path, &[env.videos_dir(), &malicious_dir]).is_none());
+        assert!(resolve_contained_video_path(&other_video, &[env.videos_dir(), &malicious_dir]).is_none());
+
+        let tampered_session = SessionData {
+            id: malicious_id.to_string(),
+            title: "Tampered".to_string(),
+            created_at: dt.to_rfc3339(),
+            duration_ms: 1000,
+            video_path: traversal_path.to_string_lossy().to_string(),
+            thumb_path: None,
+            ranges: Vec::new(),
+        };
+        write_json_atomic(&malicious_dir.join("session.json"), &tampered_session)
+            .expect("write tampered session");
+
+        delete_session_in(env.sessions_root(), env.videos_dir(), malicious_id)
+            .expect("delete tampered session metadata");
+        assert!(
+            external_file.is_file(),
+            "external file outside allowed directories must NEVER be deleted"
+        );
+        assert!(
+            other_video.is_file(),
+            "another session's video must NEVER be deleted"
+        );
+        assert!(
+            !malicious_dir.exists(),
+            "tampered session metadata dir should still be removed"
+        );
+    }
+
+    #[test]
+    fn list_sessions_prunes_stale_orphans_but_preserves_valid_and_active() {
+        let env = TempStorageEnv::new("orphans");
+        let state = RecorderState::default();
+        let dt1 = local_dt(2026, 12, 24, 12, 15, 0);
+        let dt2 = local_dt(2026, 12, 24, 12, 16, 0);
 
         // 1. Valid completed session
-        let valid_id = "2026-12-23_12-15-00".to_string();
-        start_recording_in(root.path(), &state, valid_id.clone()).expect("start valid");
+        let valid_id = "2026-12-24_12-15-00".to_string();
+        start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            valid_id.clone(),
+            dt1,
+            Some("mp4"),
+        )
+        .expect("start valid");
         append_chunk_bytes(&state, &valid_id, b"frame-data").expect("write valid");
-        finish_recording_in(root.path(), &state, valid_id.clone(), 3000, None)
+        finish_recording_in(env.sessions_root(), &state, valid_id.clone(), 3000, None)
             .expect("finish valid");
 
         // 2. Currently active recording session (no session.json yet)
-        let active_id = "2026-12-23_12-16-00".to_string();
-        start_recording_in(root.path(), &state, active_id.clone()).expect("start active");
+        let active_id = "2026-12-24_12-16-00".to_string();
+        start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            active_id.clone(),
+            dt2,
+            Some("mp4"),
+        )
+        .expect("start active");
         append_chunk_bytes(&state, &active_id, b"live-chunk").expect("write active");
 
         // 3. Stale orphan folders missing session.json (not in active map)
-        let orphan_empty = root.path().join("2026-12-23_11-00-00");
+        let orphan_empty = env.sessions_root().join("2026-12-24_11-00-00");
         fs::create_dir_all(&orphan_empty).expect("create empty orphan");
-        let orphan_zero_webm = root.path().join("2026-12-23_11-01-00");
+        let orphan_zero_webm = env.sessions_root().join("2026-12-24_11-01-00");
         fs::create_dir_all(&orphan_zero_webm).expect("create zero-byte orphan");
         File::create(orphan_zero_webm.join("recording.webm")).expect("create 0-byte webm");
 
-        let sessions = list_sessions_in(root.path(), &state).expect("list sessions");
+        let sessions = list_sessions_in(env.sessions_root(), &state).expect("list sessions");
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, valid_id);
 
-        assert!(root.path().join(&valid_id).is_dir(), "valid session preserved");
         assert!(
-            root.path().join(&active_id).is_dir(),
+            env.sessions_root().join(&valid_id).is_dir(),
+            "valid session preserved"
+        );
+        assert!(
+            env.sessions_root().join(&active_id).is_dir(),
             "active recording directory must never be pruned"
         );
         assert!(!orphan_empty.exists(), "empty orphan directory should be pruned");
