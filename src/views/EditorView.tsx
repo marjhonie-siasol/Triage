@@ -6,8 +6,8 @@ import type {
   SessionData,
 } from "../types/session";
 import { clamp, formatTime } from "../lib/format";
-import { buildPlainPrompt } from "../lib/prompt";
 import { Timeline } from "../components/Timeline";
+import { PromptReadyModal } from "../components/PromptReadyModal";
 import { TriageIcon } from "../components/TriageIcon";
 
 interface EditorViewProps {
@@ -31,7 +31,7 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   const [speedIdx, setSpeedIdx] = useState(0);
   const [pendingStartMs, setPendingStartMs] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showPromptModal, setShowPromptModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -128,8 +128,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  // Keyboard shortcuts (ignored while typing in an input or textarea)
+  // Keyboard shortcuts (ignored while modal is open or while typing in an input or textarea)
   useEffect(() => {
+    if (showPromptModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
@@ -186,19 +187,10 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  const handleCopyPrompt = async () => {
-    if (draft.ranges.length === 0) {
-      setError("Pin at least one [start, end] feedback range before copying a prompt.");
-      return;
-    }
-    setError(null);
-    try {
-      await navigator.clipboard.writeText(buildPlainPrompt(draft));
-      setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 2000);
-    } catch (err) {
-      setError(`Could not copy prompt: ${String(err)}`);
-    }
+  const handleOpenPromptReady = () => {
+    if (draft.ranges.length === 0) return;
+    videoRef.current?.pause();
+    setShowPromptModal(true);
   };
 
   return (
@@ -240,20 +232,16 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           <button
             type="button"
             disabled={draft.ranges.length === 0}
-            onClick={handleCopyPrompt}
-            className="btn-primary h-7 px-3 disabled:opacity-60 text-[12px] flex items-center gap-1.5 cursor-pointer"
+            onClick={handleOpenPromptReady}
+            title={
+              draft.ranges.length === 0
+                ? "Pin at least one feedback range first"
+                : "Preview and copy plain-text AI prompt"
+            }
+            className="btn-primary h-7 px-3 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] flex items-center gap-1.5 cursor-pointer"
           >
-            {copiedPrompt ? (
-              <>
-                <TriageIcon name="check" size={13} />
-                <span>Copied</span>
-              </>
-            ) : (
-              <>
-                <TriageIcon name="copy" size={13} />
-                <span>Copy Prompt</span>
-              </>
-            )}
+            <TriageIcon name="message" size={13} />
+            <span>Prompt Ready</span>
           </button>
         </div>
       </header>
@@ -501,6 +489,13 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           </div>
         </aside>
       </div>
+
+      {showPromptModal && (
+        <PromptReadyModal
+          session={{ ...draft, durationMs }}
+          onClose={() => setShowPromptModal(false)}
+        />
+      )}
     </div>
   );
 }
