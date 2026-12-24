@@ -1,6 +1,9 @@
 import type { FeedbackRange, SessionData } from "../types/session.ts";
 import { formatTime } from "./format.ts";
 
+export const PROMPT_AI_INSTRUCTION =
+  "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.";
+
 export function sortFeedbackRanges(ranges: readonly FeedbackRange[]): FeedbackRange[] {
   return [...ranges].sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
 }
@@ -11,7 +14,7 @@ export function buildPlainPrompt(session: SessionData): string {
     `Recording: ${session.videoPath}`,
     `Duration: ${formatTime(session.durationMs)}`,
     "",
-    "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+    PROMPT_AI_INSTRUCTION,
   ].join("\n");
 
   const sortedRanges = sortFeedbackRanges(session.ranges);
