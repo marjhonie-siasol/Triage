@@ -35,28 +35,12 @@ impl Default for RecorderState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct FrameAnnotation {
-    pub id: String,
-    pub timestamp_ms: u64,
-    pub kind: String, // "rect" | "arrow"
-    pub x1: f64,      // normalized 0..1
-    pub y1: f64,
-    pub x2: f64,
-    pub y2: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FeedbackRange {
     pub id: String,
     pub start_ms: u64,
     pub end_ms: u64,
     pub tag: Option<String>, // "Bug" | "UI" | "Behavior"
     pub comment: String,
-    #[serde(default)]
-    pub annotations: Vec<FrameAnnotation>,
-    #[serde(default)]
-    pub pinned_frames: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,7 +54,6 @@ pub struct SessionData {
     pub thumb_path: Option<String>,
     #[serde(default)]
     pub ranges: Vec<FeedbackRange>,
-    pub last_export_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,21 +61,6 @@ pub struct SessionData {
 pub struct StartedRecording {
     pub id: String,
     pub video_path: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportFrame {
-    pub filename: String,
-    pub png_base64: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportResult {
-    pub bundle_dir: String,
-    pub feedback_path: String,
-    pub frame_count: usize,
 }
 
 fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
@@ -258,7 +226,6 @@ fn finish_recording_in(
         video_path: video_path.to_string_lossy().to_string(),
         thumb_path,
         ranges: Vec::new(),
-        last_export_dir: None,
     };
 
     write_json_atomic(&dir.join("session.json"), &session)?;
@@ -387,59 +354,6 @@ pub fn delete_session(app: AppHandle, session_id: String) -> Result<(), String> 
     let dir = session_dir(&app, &session_id)?;
     if dir.exists() {
         fs::remove_dir_all(&dir).map_err(|e| format!("Failed deleting session: {e}"))?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn export_ai_bundle(
-    target_dir: String,
-    folder_name: String,
-    feedback_md: String,
-    frames: Vec<ExportFrame>,
-) -> Result<ExportResult, String> {
-    validate_segment(&folder_name)?;
-    let base = PathBuf::from(&target_dir);
-    if !base.is_dir() {
-        return Err("Export target directory does not exist".into());
-    }
-
-    let bundle_dir = base.join(&folder_name);
-    let frames_dir = bundle_dir.join("frames");
-    fs::create_dir_all(&frames_dir).map_err(|e| format!("Failed creating export folder: {e}"))?;
-
-    for frame in &frames {
-        validate_segment(&frame.filename)?;
-        let cleaned = frame
-            .png_base64
-            .strip_prefix("data:image/png;base64,")
-            .unwrap_or(&frame.png_base64);
-        let bytes = STANDARD
-            .decode(cleaned)
-            .map_err(|e| format!("Invalid PNG data for {}: {e}", frame.filename))?;
-        fs::write(frames_dir.join(&frame.filename), bytes)
-            .map_err(|e| format!("Failed writing frame {}: {e}", frame.filename))?;
-    }
-
-    let feedback_path = bundle_dir.join("FEEDBACK.md");
-    fs::write(&feedback_path, feedback_md)
-        .map_err(|e| format!("Failed writing FEEDBACK.md: {e}"))?;
-
-    Ok(ExportResult {
-        bundle_dir: bundle_dir.to_string_lossy().to_string(),
-        feedback_path: feedback_path.to_string_lossy().to_string(),
-        frame_count: frames.len(),
-    })
-}
-
-#[tauri::command]
-pub fn open_in_explorer(path: String) -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("Failed to open Explorer: {e}"))?;
     }
     Ok(())
 }
@@ -591,5 +505,60 @@ mod tests {
             !orphan_zero_webm.exists(),
             "0-byte orphan directory should be pruned"
         );
+    }
+
+    #[test]
+    fn legacy_session_json_with_removed_fields_deserializes_cleanly() {
+        let legacy_json = r#"{
+            "id": "2026-12-20_09-15-00",
+            "title": "Legacy Checkout Pass",
+            "createdAt": "2026-12-20T09:15:00+00:00",
+            "durationMs": 145000,
+            "videoPath": "/recordings/2026-12-20_09-15-00/recording.webm",
+            "thumbPath": "/recordings/2026-12-20_09-15-00/thumb.png",
+            "lastExportDir": "/exports/old-bundle",
+            "ranges": [
+                {
+                    "id": "range-1",
+                    "startMs": 82000,
+                    "endMs": 107000,
+                    "tag": "Bug",
+                    "comment": "Apply Coupon clears the shipping dropdown.",
+                    "annotations": [
+                        {
+                            "id": "ann-1",
+                            "timestampMs": 90000,
+                            "kind": "rect",
+                            "x1": 0.1,
+                            "y1": 0.2,
+                            "x2": 0.5,
+                            "y2": 0.6
+                        }
+                    ],
+                    "pinnedFrames": [85000, 96000]
+                }
+            ]
+        }"#;
+
+        let session: SessionData =
+            serde_json::from_str(legacy_json).expect("legacy session.json must deserialize");
+        assert_eq!(session.id, "2026-12-20_09-15-00");
+        assert_eq!(session.title, "Legacy Checkout Pass");
+        assert_eq!(session.duration_ms, 145_000);
+        assert_eq!(session.ranges.len(), 1);
+        assert_eq!(session.ranges[0].id, "range-1");
+        assert_eq!(session.ranges[0].start_ms, 82_000);
+        assert_eq!(session.ranges[0].end_ms, 107_000);
+        assert_eq!(session.ranges[0].tag.as_deref(), Some("Bug"));
+        assert_eq!(
+            session.ranges[0].comment,
+            "Apply Coupon clears the shipping dropdown."
+        );
+
+        // Re-serializing omits removed legacy fields cleanly.
+        let serialized = serde_json::to_string(&session).expect("re-serialize session");
+        assert!(!serialized.contains("annotations"));
+        assert!(!serialized.contains("pinnedFrames"));
+        assert!(!serialized.contains("lastExportDir"));
     }
 }
