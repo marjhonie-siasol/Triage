@@ -92,7 +92,7 @@ export function HomeView({
             {totalNotes}
           </div>
           <div className="text-[11px] text-[#737373] mt-0.5">
-            {totalNotes === 1 ? "Annotated range" : "Annotated ranges"}
+            {totalNotes === 1 ? "Pinned range" : "Pinned ranges"}
           </div>
         </div>
 
@@ -102,7 +102,7 @@ export function HomeView({
             {latestSession ? formatDate(latestSession.createdAt) : "None yet"}
           </div>
           <div className="text-[11px] font-mono tabular-nums text-[#737373] mt-0.5 truncate">
-            {latestSession ? formatTime(latestSession.durationMs) : "Markdown + keyframes"}
+            {latestSession ? formatTime(latestSession.durationMs) : "Prompt Ready copy-paste"}
           </div>
         </div>
       </section>
@@ -142,10 +142,12 @@ export function HomeView({
                   TRIAGE
                 </h1>
                 <p className="text-[13px] text-[#A1A1A1] leading-relaxed max-w-lg mb-6">
-                  Record any screen or window locally to disk with a thin coral edge border and
-                  floating Stop pill. Nothing is shared or uploaded. Stop when done and Triage
-                  opens your saved recording in the timeline Editor so you can pin issue ranges,
-                  annotate frames, and export Markdown for AI coding agents.
+                  Record any screen or window silently to local disk with a thin coral edge border
+                  and floating Stop pill. Nothing is shared or uploaded. Stop when done and Triage
+                  opens your saved recording in the timeline Editor so you can pin{" "}
+                  <span className="font-mono text-[#D4D4D4]">[start, end]</span> ranges, write
+                  feedback, and click <strong className="font-medium text-[#FAFAFA]">Prompt Ready</strong>{" "}
+                  to copy a clean prompt for Claude Code, Antigravity, or Codex.
                 </p>
 
                 <button
@@ -163,29 +165,32 @@ export function HomeView({
                 <div className="p-4">
                   <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#FF6568]" />
-                    <span>1. Record locally</span>
+                    <span>1. Record silently</span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
-                    Capture your app cleanly with a non-intrusive coral border and Stop pill.
+                    Capture your screen or window locally with a non-intrusive coral border and
+                    floating Stop pill.
                   </p>
                 </div>
                 <div className="p-4">
                   <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />
-                    <span>2. Pin &amp; annotate</span>
+                    <span>2. Pin &amp; write feedback</span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
-                    Mark <span className="kbd">I</span> / <span className="kbd">O</span> ranges,
-                    draw boxes or arrows, and describe expected behavior.
+                    Mark <span className="kbd">I</span> / <span className="kbd">O</span>{" "}
+                    <span className="font-mono">[start, end]</span> ranges on the timeline, tag
+                    issues, and describe expected behavior.
                   </p>
                 </div>
                 <div className="p-4">
                   <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#00BB7F]" />
-                    <span>3. Export for AI</span>
+                    <span>3. Prompt Ready &amp; Copy</span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
-                    Bundle keyframes and structured Markdown ready for any coding agent.
+                    Click Prompt Ready, copy the plain-text prompt, and paste into Claude Code,
+                    Antigravity, or Codex.
                   </p>
                 </div>
               </div>
