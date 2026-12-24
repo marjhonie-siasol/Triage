@@ -1,5 +1,14 @@
 import { useRef, useState } from "react";
-import type { FrameAnnotation } from "../types/session";
+
+export interface FrameAnnotation {
+  id: string;
+  timestampMs: number;
+  kind: "rect" | "arrow";
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
 
 export type DrawTool = "none" | "rect" | "arrow";
 
