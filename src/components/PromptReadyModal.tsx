@@ -1,16 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SessionData } from "../types/session";
 import { formatTime } from "../lib/format";
-import { buildPlainPrompt, sortFeedbackRanges } from "../lib/prompt";
+import { buildPlainPrompt, PROMPT_AI_INSTRUCTION, sortFeedbackRanges } from "../lib/prompt";
 import { TriageIcon } from "./TriageIcon";
 
 interface PromptReadyModalProps {
   session: SessionData;
   onClose: () => void;
 }
-
-const AI_INSTRUCTION =
-  "Review the recording at each [start – end] timestamp below (if you cannot read .webm video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.";
 
 export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
   const [copied, setCopied] = useState(false);
@@ -106,7 +103,7 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
                 Triage QA Feedback — {session.title}
               </div>
               <p className="mt-2 text-[12px] text-[#D4D4D4] leading-relaxed">
-                {AI_INSTRUCTION}
+                {PROMPT_AI_INSTRUCTION}
               </p>
             </div>
 
