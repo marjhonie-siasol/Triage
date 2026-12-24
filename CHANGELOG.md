@@ -10,11 +10,16 @@ Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATC
 - Added SemVer versioning infrastructure with a root `VERSION` file (`0.1.0`) and `CHANGELOG.md` kept in sync with `package.json`, `src-tauri/tauri.conf.json`, and `src-tauri/Cargo.toml`.
 - Added a local-recording setup notice in `HomeView` and a dedicated `RecordingView` with a live elapsed timer, live bytes-written indicator (`formatBytes`), local-disk status copy, and direct **Stop recording** control.
 - Added `abort_session_recording` and Rust/TypeScript unit tests covering native Win32 border color/geometry/lifecycle, live byte accumulation, 0-byte session rejection, stale orphan pruning, and `formatBytes`.
+- Added `PromptReadyModal` and `buildPlainPrompt` (`src/lib/prompt.ts`) to preview and copy a structured plain-text prompt (recording path, duration, AI timestamp/`ffmpeg` instruction, and chronologically sorted `[start – end]` feedback notes with zero raw Markdown symbols) directly to the clipboard for Claude Code, Antigravity, or Codex.
+- Added unit tests for `buildPlainPrompt` and `sortFeedbackRanges` (`src/lib/prompt.test.ts`), plus a Rust unit test verifying backward-compatible deserialization of legacy `session.json` fields (`annotations`, `pinnedFrames`, `lastExportDir`).
 
 ### Changed
 - Replaced `lucide-react` with a uniform 1:1 transparent monochrome SVG icon system (`<TriageIcon />` backed by `src/assets/icons/*.svg`) and standardized on `public/logo.svg`.
 - Streamlined the floating `RecordingPill` (`248x44`, pre-created statically in `tauri.conf.json`) into a compact matte-graphite status bar with a coral `REC` indicator, `Consolas` tabular elapsed timer, live bytes saved readout, drag region permission (`core:window:allow-start-dragging`), and direct **Stop** button.
 - Replaced the 4 WebView2 border-strip windows with 4 lightweight native Win32 layered click-through border windows (`#FF6568`, `WDA_EXCLUDEFROMCAPTURE`) managed on a dedicated Win32 message-loop thread, and removed the unused `?view=edge` route and `.overlay-edge` CSS.
+- Streamlined `EditorView` around video playback, `[start, end]` timeline pinning (`I` / `O`), feedback notes, and a monochrome **Prompt Ready** primary action button (disabled cleanly when there are no ranges).
+- Updated `HomeView` copy and `README.md` to document the silent-record → pin & write feedback → **Prompt Ready** & **Copy** workflow, including direct `.webm` reading for video-capable agents (Antigravity) and `ffmpeg` timestamp inspection for terminal agents (Claude Code, Codex).
+- Simplified `SessionData` and `FeedbackRange` models in TypeScript and Rust while preserving backward-compatible loading of previously saved sessions.
 
 ### Fixed
 - Eliminated the Windows WebView2 STA deadlock on recording start/stop by converting `start_recording_overlays` and `stop_recording_overlays` to `async` Tauri commands, eliminating runtime `WebviewWindowBuilder` calls for overlays, and shutting down the pre-created hidden pill and native border thread cleanly when the main window closes.
@@ -23,3 +28,5 @@ Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATC
 
 ### Removed
 - Removed the `F9` (live recording pin) and `F10` (stop recording) global shortcuts, `tauri-plugin-global-shortcut`, and their UI hints in favor of explicit on-screen recording controls and timeline pinning in the editor.
+- Removed the folder-export AI bundle pipeline (`export_ai_bundle`, `open_in_explorer`, `ExportFrame`, `ExportResult`, `src/lib/exporter.ts`, `src/lib/exporter.test.ts`, and export formatting helpers in `src/lib/format.ts`) along with `tauri-plugin-dialog`, `@tauri-apps/plugin-dialog`, and the `dialog:default` capability.
+- Removed frame drawing and pinning UI (`src/components/AnnotationOverlay.tsx`, Box, Arrow, and Pin frame tools) and pruned 6 unused SVG icons (`arrow-up-right`, `bookmark`, `box`, `download`, `flag`, `folder`) from `src/assets/icons/` and `src/lib/icons.ts`.
