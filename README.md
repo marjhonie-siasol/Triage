@@ -14,6 +14,10 @@
 2. **Pin `[start, end]` & write feedback** — Review the recording in a CapCut-style timeline editor, pin `[start, end]` ranges (`I` / `O`), write feedback notes, and optionally tag issues (`Bug` / `UI` / `Behavior`).
 3. **Click Prompt Ready & Copy** — Click **Prompt Ready** to preview the structured plain-text prompt (local recording path, duration, and chronologically sorted timestamped notes), then click **Copy** and paste directly into **Claude Code**, **Antigravity**, or **Codex**.
 
+## Download
+
+Download the latest standalone Windows installer (`.exe` / `.msi`) from [GitHub Releases](https://github.com/marjhonie-siasol/Triage/releases).
+
 ## Where Recordings Are Saved
 
 - **Visible video files:** Saved directly under your Videos folder in `Videos\Triage\Sessions\` as `triage_MM-DD-YYYY_hh-mm-ssAM.mp4` / `triage_MM-DD-YYYY_hh-mm-ssPM.mp4` (`.mp4` primary, `.webm` fallback, with collision suffixing when multiple sessions start in the same second). Click **Videos folder** in the Home top bar to open it directly.
@@ -42,3 +46,13 @@ Build a standalone desktop bundle:
 ```bash
 npm run tauri build
 ```
+
+## Contributing & Releases
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for branching, issue/PR workflow, local checks, and icon conventions.
+- See [CHANGELOG.md](CHANGELOG.md) for release history and upcoming `dev` changes.
+- See [docs/RELEASING.md](docs/RELEASING.md) for the version-sync, tagging, and GitHub Release process.
+
+## License
+
+MIT — see [LICENSE](LICENSE) for details.
