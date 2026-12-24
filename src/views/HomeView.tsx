@@ -1,7 +1,9 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { Circle, Clock, Film, MessageSquare, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
 import { formatTime } from "../lib/format";
+import pkg from "../../package.json";
 
 interface HomeViewProps {
   sessions: SessionData[];
@@ -31,89 +33,217 @@ export function HomeView({
   onOpenSession,
   onDeleteSession,
 }: HomeViewProps) {
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const totalNotes = sessions.reduce((sum, s) => sum + s.ranges.length, 0);
+  const latestSession = sessions[0] ?? null;
+  const displayError = error ?? folderError;
+
+  const handleOpenVideosFolder = async () => {
+    setFolderError(null);
+    try {
+      await invoke<string>("open_videos_folder");
+    } catch (err) {
+      setFolderError(`Could not open videos folder: ${String(err)}`);
+    }
+  };
+
   return (
-    <div className="h-full flex flex-col bg-[#0F172A] text-slate-100">
+    <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA]">
       {/* Top Bar */}
-      <header className="h-16 px-6 border-b border-slate-800/90 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <img src="/logo.svg" alt="Triage" className="w-8 h-8 rounded-lg" />
-          <span className="text-[15px] font-medium tracking-tight text-slate-100">
+      <header className="h-12 px-5 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2.5">
+          <img src="/logo.svg" alt="Triage" className="w-6 h-6 rounded-[4px]" />
+          <span className="text-[13px] font-semibold tracking-tight text-[#FAFAFA]">
             Triage
           </span>
         </div>
 
-        <button
-          type="button"
-          disabled={isStarting}
-          onClick={onStartRecording}
-          className="h-9 px-4 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-50 text-slate-950 text-sm font-medium flex items-center gap-2 transition-colors cursor-pointer"
-        >
-          <Circle className="w-3.5 h-3.5 fill-[#F43F5E] text-[#F43F5E]" />
-          <span>{isStarting ? "Starting..." : "New recording"}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleOpenVideosFolder()}
+            title="Open Videos\Triage\Sessions folder"
+            className="btn-secondary h-8 px-3 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="folder" size={14} className="text-[#A1A1A1]" />
+            <span>Videos folder</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isStarting}
+            onClick={onStartRecording}
+            className="btn-primary h-8 px-3.5 disabled:opacity-50 text-[12px] flex items-center gap-2 cursor-pointer"
+          >
+            <TriageIcon name="record" size={13} className="text-[#FF6568]" />
+            <span>{isStarting ? "Choose screen to record..." : "New recording"}</span>
+          </button>
+        </div>
       </header>
 
+      {/* Structural 1px Hairline Status Strip */}
+      <section
+        aria-label="Workspace summary"
+        className="grid grid-cols-2 sm:grid-cols-4 bg-[#101010] border-b border-white/[0.086] shrink-0"
+      >
+        <div className="px-5 py-3 border-b sm:border-b-0 border-r border-white/[0.086]">
+          <div className="text-[11px] font-mono text-[#737373] mb-1">Capture</div>
+          <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#FAFAFA]">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                isStarting ? "bg-[#F59E0B]" : "bg-[#00BB7F]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{isStarting ? "Selecting screen" : "Ready"}</span>
+          </div>
+          <div className="text-[11px] font-mono text-[#737373] mt-0.5 truncate">
+            MP4 · Videos\Triage\Sessions
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-b sm:border-b-0 sm:border-r border-white/[0.086]">
+          <div className="text-[11px] font-mono text-[#737373] mb-1">Recordings</div>
+          <div className="text-[13px] font-mono font-medium tabular-nums text-[#FAFAFA]">
+            {sessions.length}
+          </div>
+          <div className="text-[11px] text-[#737373] mt-0.5">
+            {sessions.length === 1 ? "Saved session" : "Saved sessions"}
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-r border-white/[0.086]">
+          <div className="text-[11px] font-mono text-[#737373] mb-1">Feedback pins</div>
+          <div className="text-[13px] font-mono font-medium tabular-nums text-[#FAFAFA]">
+            {totalNotes}
+          </div>
+          <div className="text-[11px] text-[#737373] mt-0.5">
+            {totalNotes === 1 ? "Pinned range" : "Pinned ranges"}
+          </div>
+        </div>
+
+        <div className="px-5 py-3">
+          <div className="text-[11px] font-mono text-[#737373] mb-1">Latest</div>
+          <div className="text-[13px] font-medium text-[#D4D4D4] truncate">
+            {latestSession ? formatDate(latestSession.createdAt) : "None yet"}
+          </div>
+          <div className="text-[11px] font-mono tabular-nums text-[#737373] mt-0.5 truncate">
+            {latestSession ? formatTime(latestSession.durationMs) : "Prompt Ready copy-paste"}
+          </div>
+        </div>
+      </section>
+
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto px-6 py-6">
+      <main className="flex-1 overflow-y-auto px-5 py-5">
         <div className="max-w-6xl mx-auto">
-          {error && (
-            <div className="mb-6 px-4 py-3 rounded-lg bg-[#F43F5E]/10 border border-[#F43F5E]/35 text-sm text-rose-200">
-              {error}
+          {isStarting && (
+            <div className="mb-5 px-4 py-3 rounded-[6px] bg-[#F59E0B]/[0.09] border border-[#F59E0B]/30 text-[12px] leading-relaxed text-[#D4D4D4] flex items-start gap-2.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] mt-1.5 shrink-0" />
+              <div>
+                <strong className="font-semibold text-[#FAFAFA]">Local recording setup:</strong>{" "}
+                Choose the screen or window to record in the system dialog. Triage saves an MP4
+                video (WebM fallback) directly to{" "}
+                <span className="font-mono text-[#FAFAFA]">Videos\Triage\Sessions</span> on your
+                local disk (nothing is shared or uploaded) and opens it in the Editor as soon as
+                you click <strong className="text-[#FAFAFA]">Stop</strong>.
+              </div>
+            </div>
+          )}
+
+          {displayError && (
+            <div className="mb-5 px-4 py-3 rounded-[6px] bg-[#FF6568]/[0.11] border border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-start gap-2.5">
+              <TriageIcon name="alert" size={14} className="text-[#FF6568] mt-0.5 shrink-0" />
+              <span>{displayError}</span>
             </div>
           )}
 
           {sessions.length === 0 ? (
-            <div className="mt-16 max-w-xl mx-auto text-center">
-              <img
-                src="/logo.svg"
-                alt=""
-                className="w-14 h-14 mx-auto mb-5 rounded-2xl"
-              />
-              <h1 className="text-xl font-medium text-slate-100 mb-2">
-                Record your app, pin issues, export for AI
-              </h1>
-              <p className="text-sm text-slate-400 leading-relaxed mb-6">
-                Hit record to test any app with a subtle red screen border. Stop when done, scrub
-                the timeline to pin start and end timestamps with feedback notes, and export
-                annotated keyframes plus Markdown for Claude, Antigravity, or Codex.
-              </p>
+            <div className="mt-10 rounded-[8px] bg-[#171717] border border-white/[0.086] overflow-hidden grid grid-cols-1 md:grid-cols-[1fr_240px]">
+              <div className="p-7 border-b md:border-b-0 md:border-r border-white/[0.086]">
+                <div className="flex items-center gap-2.5 mb-4">
+                  <img src="/logo.svg" alt="" className="w-8 h-8 rounded-[5px]" />
+                  <span className="text-[11px] font-mono text-[#737373]">
+                    LOCAL QA CAPTURE &amp; TIMELINE
+                  </span>
+                </div>
+                <h1 className="text-[22px] font-semibold tracking-tight text-[#FAFAFA] mb-2">
+                  TRIAGE
+                </h1>
+                <p className="text-[13px] text-[#A1A1A1] leading-relaxed max-w-lg mb-6">
+                  Record any screen or window silently as MP4 (WebM fallback) directly into{" "}
+                  <span className="font-mono text-[#D4D4D4]">
+                    Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4
+                  </span>{" "}
+                  with internal metadata kept separate and nothing uploaded. Open saved videos
+                  anytime from <strong className="font-medium text-[#FAFAFA]">Videos folder</strong>
+                  , pin <span className="font-mono text-[#D4D4D4]">[start, end]</span> ranges in the
+                  Editor, and click <strong className="font-medium text-[#FAFAFA]">Prompt Ready</strong>{" "}
+                  to copy a clean prompt for Claude Code, Antigravity, or Codex.
+                </p>
 
-              <button
-                type="button"
-                disabled={isStarting}
-                onClick={onStartRecording}
-                className="h-10 px-5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] text-slate-950 text-sm font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <Circle className="w-3.5 h-3.5 fill-[#F43F5E] text-[#F43F5E]" />
-                <span>Start first recording</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={isStarting}
+                  onClick={onStartRecording}
+                  className="btn-primary h-9 px-4 disabled:opacity-50 text-[12px] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <TriageIcon name="record" size={13} className="text-[#FF6568]" />
+                  <span>{isStarting ? "Choose screen to record..." : "Start first recording"}</span>
+                </button>
+              </div>
 
-              <div className="mt-8 pt-6 border-t border-slate-800/80 flex items-center justify-center gap-6 text-xs text-slate-400">
-                <span className="flex items-center gap-1.5">
-                  <span className="kbd">F9</span> Pin moment while testing
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="kbd">F10</span> Stop recording
-                </span>
+              <div className="bg-[#101010] flex flex-col divide-y divide-white/[0.086]">
+                <div className="p-4">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF6568]" />
+                    <span>1. Record silently</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
+                    Capture locally as MP4 (WebM fallback) in{" "}
+                    <span className="font-mono text-[#D4D4D4]">Videos\Triage\Sessions</span> with a
+                    coral border and floating Stop pill.
+                  </p>
+                </div>
+                <div className="p-4">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]" />
+                    <span>2. Pin &amp; write feedback</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
+                    Mark <span className="kbd">I</span> / <span className="kbd">O</span>{" "}
+                    <span className="font-mono">[start, end]</span> ranges on the timeline, tag
+                    issues, and describe expected behavior.
+                  </p>
+                </div>
+                <div className="p-4">
+                  <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#00BB7F]" />
+                    <span>3. Prompt Ready &amp; Copy</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
+                    Click Prompt Ready, copy the plain-text prompt, and paste into Claude Code,
+                    Antigravity, or Codex.
+                  </p>
+                </div>
               </div>
             </div>
           ) : (
             <>
-              <div className="flex items-baseline justify-between mb-4">
-                <h1 className="text-base font-medium text-slate-100">Recordings</h1>
-                <span className="text-xs font-mono tabular-nums text-slate-400">
+              <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-white/[0.086]">
+                <h1 className="text-[13px] font-semibold text-[#FAFAFA]">Recordings</h1>
+                <span className="text-[11px] font-mono tabular-nums text-[#737373]">
                   {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {sessions.map((session) => (
                   <div
                     key={session.id}
                     onClick={() => onOpenSession(session)}
-                    className="group rounded-xl bg-slate-900/80 border border-slate-800 hover:border-slate-700 overflow-hidden transition-colors cursor-pointer flex flex-col"
+                    className="group rounded-[8px] bg-[#171717] border border-white/[0.086] hover:border-white/[0.149] overflow-hidden transition-colors cursor-pointer flex flex-col"
                   >
-                    <div className="relative aspect-video bg-slate-950 overflow-hidden">
+                    <div className="relative aspect-video bg-[#0A0A0A] border-b border-white/[0.086] overflow-hidden">
                       {session.thumbPath ? (
                         <img
                           src={convertFileSrc(session.thumbPath)}
@@ -121,27 +251,27 @@ export function HomeView({
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center text-slate-600">
-                          <Film className="w-7 h-7" strokeWidth={1.5} />
+                        <div className="w-full h-full flex items-center justify-center text-[#737373]">
+                          <TriageIcon name="film" size={24} />
                         </div>
                       )}
-                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-slate-950/85 text-[11px] font-mono tabular-nums text-slate-200">
+                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-[4px] bg-[#101010]/95 border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#D4D4D4]">
                         {formatTime(session.durationMs)}
                       </span>
                     </div>
 
-                    <div className="p-4 flex items-start justify-between gap-2">
+                    <div className="p-3.5 flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-100 truncate">
+                        <div className="text-[13px] font-medium text-[#FAFAFA] truncate">
                           {session.title}
                         </div>
-                        <div className="mt-1 flex items-center gap-3 text-xs text-slate-400">
+                        <div className="mt-1 flex items-center gap-3 text-[11px] text-[#A1A1A1]">
                           <span className="inline-flex items-center gap-1">
-                            <Clock className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <TriageIcon name="clock" size={12} className="text-[#737373]" />
                             {formatDate(session.createdAt)}
                           </span>
                           <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                            <MessageSquare className="w-3.5 h-3.5" strokeWidth={1.5} />
+                            <TriageIcon name="message" size={12} className="text-[#737373]" />
                             {session.ranges.length}
                           </span>
                         </div>
@@ -149,14 +279,14 @@ export function HomeView({
 
                       <button
                         type="button"
-                        title="Delete recording"
+                        title="Delete recording and video file"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeleteSession(session.id);
                         }}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
+                        className="p-1.5 rounded-[4px] text-[#737373] hover:text-[#FF6568] hover:bg-white/[0.043] transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
                       >
-                        <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                        <TriageIcon name="trash" size={14} />
                       </button>
                     </div>
                   </div>
@@ -166,6 +296,12 @@ export function HomeView({
           )}
         </div>
       </main>
+
+      {/* Quiet Bottom Version Footer */}
+      <footer className="h-9 px-5 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between text-[11px] text-[#737373] shrink-0">
+        <span className="font-mono tabular-nums">Triage v{pkg.version}</span>
+        <span>Local MP4 capture · Videos\Triage\Sessions · Nothing uploaded</span>
+      </footer>
     </div>
   );
 }

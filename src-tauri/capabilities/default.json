@@ -2,12 +2,11 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capabilities for Triage windows",
-  "windows": ["main", "recording-pill", "border-overlay"],
+  "windows": ["main", "recording-pill"],
   "permissions": [
     "core:default",
     "core:event:default",
     "core:window:default",
-    "dialog:default",
-    "global-shortcut:default"
+    "core:window:allow-start-dragging"
   ]
 }

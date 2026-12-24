@@ -7,22 +7,79 @@ interface StartedRecording {
   videoPath: string;
 }
 
-export interface ActiveRecorder {
-  sessionId: string;
-  stop: () => Promise<SessionData>;
-  dropPin: () => void;
+export interface RecordingHandlers {
+  /** Called immediately once MediaRecorder starts, before overlays finish initializing. */
+  onStarted?: (recorder: ActiveRecorder) => void;
+  /** Called whenever live bytes written to disk changes (starting at 0). */
+  onBytesWritten?: (bytesWritten: number) => void;
+  /** The video was written to disk and its session saved. */
+  onSaved: (session: SessionData) => void;
+  /** Something went wrong (the recording may still have been saved). */
+  onError: (message: string) => void;
+  /** Always called exactly once when the recording is over, after onSaved/onError. */
+  onEnded: () => void;
 }
 
-function pickMimeType(): string {
-  const candidates = [
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-  ];
-  for (const type of candidates) {
-    if (MediaRecorder.isTypeSupported(type)) return type;
+export interface ActiveRecorder {
+  sessionId: string;
+  startedAt: number;
+  /** Stops and saves. Safe to call any number of times from any source. */
+  stop: () => Promise<void>;
+}
+
+export interface RecordingStatus {
+  elapsedMs: number;
+  bytesWritten: number;
+  /** False when the recording has stopped so a persistent pill resets cleanly. */
+  active?: boolean;
+}
+
+const RECORDER_STOP_TIMEOUT_MS = 5000;
+const THUMBNAIL_TIMEOUT_MS = 3000;
+
+export interface RecordingFormat {
+  mimeType: string;
+  extension: "mp4" | "webm";
+}
+
+const RECORDING_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
+  { mimeType: "video/mp4;codecs=avc1.42E01E", extension: "mp4" },
+  { mimeType: "video/mp4;codecs=avc1", extension: "mp4" },
+  { mimeType: "video/mp4", extension: "mp4" },
+  { mimeType: "video/webm;codecs=vp9", extension: "webm" },
+  { mimeType: "video/webm;codecs=vp8", extension: "webm" },
+  { mimeType: "video/webm", extension: "webm" },
+];
+
+export function pickRecordingFormat(
+  isTypeSupported: (mimeType: string) => boolean = (type) =>
+    typeof MediaRecorder !== "undefined" &&
+    typeof MediaRecorder.isTypeSupported === "function" &&
+    MediaRecorder.isTypeSupported(type)
+): RecordingFormat {
+  for (const candidate of RECORDING_FORMAT_CANDIDATES) {
+    if (isTypeSupported(candidate.mimeType)) {
+      return candidate;
+    }
   }
-  return "";
+  return { mimeType: "", extension: "webm" };
+}
+
+/** Resolves with `fallback` if `promise` has not settled within `ms`. Never rejects. */
+function settleWithin<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => resolve(fallback), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        window.clearTimeout(timer);
+        resolve(fallback);
+      }
+    );
+  });
 }
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -37,11 +94,17 @@ async function blobToBase64(blob: Blob): Promise<string> {
 }
 
 async function captureThumbnail(stream: MediaStream): Promise<string | null> {
+  const video = document.createElement("video");
   try {
-    const video = document.createElement("video");
     video.srcObject = stream;
     video.muted = true;
+    video.playsInline = true;
     await video.play();
+    if (video.readyState < 2) {
+      await new Promise<void>((resolve) => {
+        video.addEventListener("loadeddata", () => resolve(), { once: true });
+      });
+    }
     const w = Math.min(480, video.videoWidth || 480);
     const h = Math.round(w * ((video.videoHeight || 270) / (video.videoWidth || 480)));
     const canvas = document.createElement("canvas");
@@ -50,133 +113,224 @@ async function captureThumbnail(stream: MediaStream): Promise<string | null> {
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.drawImage(video, 0, 0, w, h);
-    video.pause();
-    video.srcObject = null;
     return canvas.toDataURL("image/png");
   } catch {
     return null;
+  } finally {
+    video.pause();
+    video.srcObject = null;
   }
 }
 
-export async function beginScreenRecording(
-  onAutoStopped: (session: SessionData) => void,
-  onError: (message: string) => void
-): Promise<ActiveRecorder> {
+export async function beginScreenRecording(handlers: RecordingHandlers): Promise<ActiveRecorder> {
   const stream = await navigator.mediaDevices.getDisplayMedia({
     video: { frameRate: { ideal: 30, max: 30 } },
     audio: false,
   });
+  const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
 
-  const started = await invoke<StartedRecording>("start_session_recording");
-  const thumbPromise = captureThumbnail(stream);
-
-  const mimeType = pickMimeType();
-  const recorder = mimeType
-    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 3_000_000 })
-    : new MediaRecorder(stream);
-
-  const startedAt = Date.now();
-  const pins: number[] = [];
-  let writeChain = Promise.resolve();
-  let stopped = false;
-
-  recorder.ondataavailable = (event) => {
-    if (event.data && event.data.size > 0) {
-      const blob = event.data;
-      writeChain = writeChain
-        .then(async () => {
-          const chunkBase64 = await blobToBase64(blob);
-          await invoke("append_recording_chunk", {
-            sessionId: started.id,
-            chunkBase64,
-          });
+  let format = pickRecordingFormat();
+  let recorder: MediaRecorder;
+  try {
+    recorder = format.mimeType
+      ? new MediaRecorder(stream, {
+          mimeType: format.mimeType,
+          videoBitsPerSecond: 3_000_000,
         })
-        .catch((err) => {
-          onError(`Failed saving video chunk: ${String(err)}`);
-        });
-    }
-  };
-
-  const dropPin = () => {
-    if (stopped) return;
-    const elapsed = Date.now() - startedAt;
-    pins.push(elapsed);
-    void emit("triage://recording-status", {
-      elapsedMs: elapsed,
-      pinCount: pins.length,
-    });
-  };
-
-  let unlistenStop: UnlistenFn | null = null;
-  let unlistenPin: UnlistenFn | null = null;
-  let tickTimer: number | null = null;
-
-  const stop = async (): Promise<SessionData> => {
-    if (stopped) {
-      throw new Error("Recording already stopped");
-    }
-    stopped = true;
-
-    if (tickTimer !== null) window.clearInterval(tickTimer);
-    if (unlistenStop) unlistenStop();
-    if (unlistenPin) unlistenPin();
-
-    const durationMs = Math.max(500, Date.now() - startedAt);
-
-    await new Promise<void>((resolve) => {
-      if (recorder.state === "inactive") {
-        resolve();
-        return;
+      : new MediaRecorder(stream);
+  } catch (err) {
+    if (format.extension === "mp4") {
+      const webmFallback = pickRecordingFormat(
+        (type) =>
+          type.startsWith("video/webm") &&
+          typeof MediaRecorder !== "undefined" &&
+          typeof MediaRecorder.isTypeSupported === "function" &&
+          MediaRecorder.isTypeSupported(type)
+      );
+      try {
+        format = webmFallback;
+        recorder = format.mimeType
+          ? new MediaRecorder(stream, {
+              mimeType: format.mimeType,
+              videoBitsPerSecond: 3_000_000,
+            })
+          : new MediaRecorder(stream);
+      } catch (fallbackErr) {
+        stopTracks();
+        throw fallbackErr;
       }
-      recorder.onstop = () => resolve();
-      recorder.stop();
-    });
-
-    stream.getTracks().forEach((t) => t.stop());
-    await writeChain;
-    await invoke("stop_recording_overlays");
-
-    const thumbBase64 = await thumbPromise;
-    return invoke<SessionData>("finish_session_recording", {
-      sessionId: started.id,
-      durationMs,
-      pins,
-      thumbBase64,
-    });
-  };
-
-  // Stop cleanly if the user clicks the OS/browser "Stop sharing" bar
-  const videoTrack = stream.getVideoTracks()[0];
-  if (videoTrack) {
-    videoTrack.onended = () => {
-      if (!stopped) {
-        stop().then(onAutoStopped).catch((err) => onError(String(err)));
-      }
-    };
+    } else {
+      stopTracks();
+      throw err;
+    }
   }
 
-  unlistenStop = await listen("triage://stop-recording", () => {
-    if (!stopped) {
-      stop().then(onAutoStopped).catch((err) => onError(String(err)));
-    }
-  });
-  unlistenPin = await listen("triage://drop-pin", () => dropPin());
+  let extension: "mp4" | "webm" = format.extension;
+  if (!format.mimeType && recorder.mimeType.toLowerCase().includes("mp4")) {
+    extension = "mp4";
+  }
 
-  recorder.start(1000);
-  await invoke("start_recording_overlays");
+  let started: StartedRecording;
+  try {
+    started = await invoke<StartedRecording>("start_session_recording", { extension });
+  } catch (err) {
+    stopTracks();
+    throw err;
+  }
+
+  // Grab the thumbnail while the main window is still visible; bounded so Stop can't hang on it.
+  const thumbPromise = settleWithin(captureThumbnail(stream), THUMBNAIL_TIMEOUT_MS, null);
+
+  const startedAt = Date.now();
+  let bytesWritten = 0;
+  let writeChain: Promise<void> = Promise.resolve();
+  let failure: string | null = null;
+  let stopPromise: Promise<void> | null = null;
+  let unlistenStop: UnlistenFn | null = null;
+  let tickTimer: number | null = null;
+
+  const emitStatus = (active = true) => {
+    const payload: RecordingStatus = active
+      ? { elapsedMs: Date.now() - startedAt, bytesWritten, active: true }
+      : { elapsedMs: 0, bytesWritten: 0, active: false };
+    void emit<RecordingStatus>("triage://recording-status", payload);
+  };
+
+  // Chunks are written strictly in order. If one fails, later chunks are skipped and the
+  // recording stops, so the file on disk is never silently corrupted mid-stream.
+  recorder.ondataavailable = (event) => {
+    if (!event.data || event.data.size === 0) return;
+    const blob = event.data;
+    writeChain = writeChain
+      .then(async () => {
+        if (failure) return;
+        const chunkBase64 = await blobToBase64(blob);
+        const totalBytes = await invoke<number>("append_recording_chunk", {
+          sessionId: started.id,
+          chunkBase64,
+        });
+        bytesWritten = totalBytes;
+        handlers.onBytesWritten?.(totalBytes);
+        if (!stopPromise) {
+          emitStatus(true);
+        }
+      })
+      .catch((err) => {
+        if (!failure) {
+          failure = `Recording stopped early: could not write the video to disk (${String(err)}).`;
+          void stop();
+        }
+      });
+  };
+
+  recorder.onerror = () => {
+    if (!failure) failure = "Recording stopped early: the screen recorder reported an error.";
+    void stop();
+  };
+
+  const stop = (): Promise<void> => {
+    if (stopPromise) return stopPromise;
+
+    stopPromise = (async () => {
+      if (tickTimer !== null) {
+        window.clearInterval(tickTimer);
+        tickTimer = null;
+      }
+      unlistenStop?.();
+      const durationMs = Math.max(500, Date.now() - startedAt);
+
+      // recorder.stop() flushes a final dataavailable event before "stop" fires.
+      await settleWithin(
+        new Promise<void>((resolve) => {
+          if (recorder.state === "inactive") {
+            resolve();
+            return;
+          }
+          recorder.addEventListener("stop", () => resolve(), { once: true });
+          try {
+            recorder.stop();
+          } catch {
+            resolve();
+          }
+        }),
+        RECORDER_STOP_TIMEOUT_MS,
+        undefined
+      );
+      stopTracks();
+
+      // Take the border strips and pill down right away, then finish writing.
+      await invoke("stop_recording_overlays").catch(() => {});
+      await writeChain;
+
+      const thumbBase64 = await thumbPromise;
+      return invoke<SessionData>("finish_session_recording", {
+        sessionId: started.id,
+        durationMs,
+        thumbBase64,
+      });
+    })()
+      .then(
+        (session) => {
+          if (failure) handlers.onError(failure);
+          handlers.onSaved(session);
+        },
+        async (err) => {
+          stopTracks();
+          await invoke("stop_recording_overlays").catch(() => {});
+          await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+          handlers.onError(failure ?? `Recording could not be saved: ${String(err)}`);
+        }
+      )
+      .finally(() => {
+        emitStatus(false);
+        handlers.onEnded();
+      });
+
+    return stopPromise;
+  };
+
+  // Stop cleanly if the captured window closes or the OS ends the capture.
+  stream.getVideoTracks()[0]?.addEventListener("ended", () => void stop());
+
+  try {
+    unlistenStop = await listen("triage://stop-recording", () => void stop());
+    recorder.start(1000);
+  } catch (err) {
+    unlistenStop?.();
+    stopTracks();
+    await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+    throw err;
+  }
+
+  const activeRecorder: ActiveRecorder = { sessionId: started.id, startedAt, stop };
+
+  // Transition the UI into RecordingView immediately before awaiting overlays so the
+  // Stop button is always reachable even if overlays take a moment or fail to open.
+  handlers.onBytesWritten?.(0);
+  handlers.onStarted?.(activeRecorder);
+  void emit<RecordingStatus>("triage://recording-status", {
+    elapsedMs: 0,
+    bytesWritten: 0,
+    active: true,
+  });
 
   tickTimer = window.setInterval(() => {
-    if (!stopped) {
-      void emit("triage://recording-status", {
-        elapsedMs: Date.now() - startedAt,
-        pinCount: pins.length,
-      });
-    }
-  }, 500);
+    emitStatus(true);
+  }, 1000);
 
-  return {
-    sessionId: started.id,
-    stop,
-    dropPin,
-  };
+  try {
+    await invoke("start_recording_overlays");
+    if (stopPromise) {
+      await invoke("stop_recording_overlays").catch(() => {});
+    } else {
+      emitStatus(true);
+    }
+  } catch (err) {
+    // Keep recording: the main window stays open with its own Stop button.
+    handlers.onError(
+      `Recording border could not be shown (${String(err)}). Recording continues; stop it here.`
+    );
+  }
+
+  return activeRecorder;
 }

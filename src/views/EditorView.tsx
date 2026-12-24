@@ -1,34 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { open } from "@tauri-apps/plugin-dialog";
-import {
-  ArrowLeft,
-  ArrowUpRight,
-  Bookmark,
-  Check,
-  Copy,
-  Download,
-  FolderOpen,
-  Pause,
-  Play,
-  Plus,
-  Repeat,
-  SkipBack,
-  SkipForward,
-  Square,
-  Trash2,
-} from "lucide-react";
 import type {
-  ExportResult,
   FeedbackRange,
   FeedbackTag,
-  FrameAnnotation,
   SessionData,
 } from "../types/session";
 import { clamp, formatTime } from "../lib/format";
-import { buildAgentPrompt, exportSessionBundle } from "../lib/exporter";
 import { Timeline } from "../components/Timeline";
-import { AnnotationOverlay, type DrawTool } from "../components/AnnotationOverlay";
+import { PromptReadyModal } from "../components/PromptReadyModal";
+import { TriageIcon } from "../components/TriageIcon";
 
 interface EditorViewProps {
   session: SessionData;
@@ -50,11 +30,8 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   const [loopRange, setLoopRange] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
   const [pendingStartMs, setPendingStartMs] = useState<number | null>(null);
-  const [drawTool, setDrawTool] = useState<DrawTool>("none");
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
-  const [exporting, setExporting] = useState<{ current: number; total: number } | null>(null);
-  const [exportResult, setExportResult] = useState<ExportResult | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [showPromptModal, setShowPromptModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -113,8 +90,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
       startMs: Math.round(a),
       endMs: Math.round(b),
       comment: "",
-      annotations: [],
-      pinnedFrames: [],
     };
     commitDraft((prev) => ({
       ...prev,
@@ -132,15 +107,6 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     const start = pendingStartMs ?? Math.max(0, currentTimeMs - 4000);
     const end = Math.max(start + 500, currentTimeMs);
     createRange(start, end);
-  };
-
-  const handlePinMarkerClick = (pinMs: number) => {
-    seekTo(pinMs);
-  };
-
-  const handleCreateRangeFromPin = (pinMs: number) => {
-    createRange(Math.max(0, pinMs - 3000), Math.min(durationMs, pinMs + 2000));
-    seekTo(Math.max(0, pinMs - 3000));
   };
 
   const updateRange = (id: string, patch: Partial<FeedbackRange>) => {
@@ -162,25 +128,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  const handleAddAnnotation = (annotation: FrameAnnotation) => {
-    if (!selectedRange) return;
-    updateRange(selectedRange.id, {
-      annotations: [...selectedRange.annotations, annotation],
-    });
-    setDrawTool("none");
-  };
-
-  const handlePinCurrentFrame = () => {
-    if (!selectedRange) return;
-    const ts = clamp(Math.round(currentTimeMs), selectedRange.startMs, selectedRange.endMs);
-    if (selectedRange.pinnedFrames.some((p) => Math.abs(p - ts) < 200)) return;
-    updateRange(selectedRange.id, {
-      pinnedFrames: [...selectedRange.pinnedFrames, ts].sort((a, b) => a - b),
-    });
-  };
-
-  // Keyboard shortcuts (ignored while typing in an input or textarea)
+  // Keyboard shortcuts (ignored while modal is open or while typing in an input or textarea)
   useEffect(() => {
+    if (showPromptModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
@@ -237,150 +187,90 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  const handleExport = async () => {
-    if (draft.ranges.length === 0) {
-      setError("Pin at least one [start, end] feedback range before exporting.");
-      return;
-    }
-    setError(null);
-    try {
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: "Choose folder to export Triage AI feedback bundle",
-        defaultPath: draft.lastExportDir ?? undefined,
-      });
-      if (!selected || typeof selected !== "string") return;
-
-      setExporting({ current: 0, total: 1 });
-      const result = await exportSessionBundle(videoUrl, draft, selected, (current, total) => {
-        setExporting({ current, total });
-      });
-
-      commitDraft((prev) => ({ ...prev, lastExportDir: selected }));
-      setExportResult(result);
-
-      const prompt = buildAgentPrompt(result.feedbackPath);
-      await navigator.clipboard.writeText(prompt).catch(() => {});
-      setCopiedPrompt(true);
-      window.setTimeout(() => setCopiedPrompt(false), 3000);
-    } catch (err) {
-      setError(`Export failed: ${String(err)}`);
-    } finally {
-      setExporting(null);
-    }
-  };
-
-  const handleCopyPrompt = async () => {
-    if (!exportResult) return;
-    await navigator.clipboard.writeText(buildAgentPrompt(exportResult.feedbackPath));
-    setCopiedPrompt(true);
-    window.setTimeout(() => setCopiedPrompt(false), 2000);
+  const handleOpenPromptReady = () => {
+    if (draft.ranges.length === 0) return;
+    videoRef.current?.pause();
+    setShowPromptModal(true);
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0F172A] text-slate-100">
+    <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA]">
       {/* Editor Header */}
-      <header className="h-14 px-4 border-b border-slate-800/90 flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="h-12 px-4 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="h-8 px-2.5 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 flex items-center gap-1.5 text-sm transition-colors cursor-pointer"
+            className="btn-secondary h-7 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" strokeWidth={1.75} />
+            <TriageIcon name="arrow-left" size={14} />
             <span>Home</span>
           </button>
 
-          <span className="h-4 w-px bg-slate-800" />
+          <span className="h-4 w-px bg-white/[0.086]" />
 
           <input
             type="text"
             value={draft.title}
             onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
             aria-label="Session title"
-            className="bg-transparent text-sm font-medium text-slate-100 px-2 py-1 rounded-md border border-transparent hover:border-slate-700 focus:border-[#0EA5E9] focus:outline-none w-64 truncate"
+            className="bg-transparent text-[13px] font-medium text-[#FAFAFA] px-2 py-1 rounded-[4px] border border-transparent hover:border-white/[0.086] focus:bg-[#202020] focus:border-white/[0.149] focus:outline-none w-64 truncate transition-colors"
           />
 
-          <span className="text-xs text-slate-500">
-            {saveState === "saving" ? "Saving..." : "Saved"}
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#A1A1A1]">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                saveState === "saving" ? "bg-[#F59E0B]" : "bg-[#00BB7F]"
+              }`}
+              aria-hidden="true"
+            />
+            <span>{saveState === "saving" ? "Saving..." : "Saved"}</span>
           </span>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            disabled={exporting !== null}
-            onClick={handleExport}
-            className="h-8 px-3.5 rounded-lg bg-[#0EA5E9] hover:bg-[#38bdf8] disabled:opacity-60 text-slate-950 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            disabled={draft.ranges.length === 0}
+            onClick={handleOpenPromptReady}
+            title={
+              draft.ranges.length === 0
+                ? "Pin at least one feedback range first"
+                : "Preview and copy plain-text AI prompt"
+            }
+            className="btn-primary h-7 px-3 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] flex items-center gap-1.5 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" strokeWidth={2} />
-            <span>
-              {exporting
-                ? `Extracting ${exporting.current}/${exporting.total}`
-                : "Export for AI"}
-            </span>
+            <TriageIcon name="message" size={13} />
+            <span>Prompt Ready</span>
           </button>
         </div>
       </header>
 
-      {/* Optional Error / Export Confirmation Banner */}
+      {/* Optional Error Banner */}
       {error && (
-        <div className="px-4 py-2 bg-[#F43F5E]/12 border-b border-[#F43F5E]/30 text-xs text-rose-200 flex items-center justify-between">
-          <span>{error}</span>
+        <div className="px-4 py-2 bg-[#FF6568]/[0.11] border-b border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2 min-w-0">
+            <TriageIcon name="alert" size={14} className="text-[#FF6568] shrink-0" />
+            <span className="truncate">{error}</span>
+          </span>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-rose-300 hover:text-white cursor-pointer"
+            className="text-[11px] text-[#D4D4D4] hover:text-[#FAFAFA] inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
-            Dismiss
+            <TriageIcon name="x" size={12} />
+            <span>Dismiss</span>
           </button>
         </div>
       )}
 
-      {exportResult && (
-        <div className="px-4 py-2 bg-[#0EA5E9]/12 border-b border-[#0EA5E9]/30 text-xs text-sky-100 flex items-center justify-between gap-3">
-          <span className="truncate">
-            Exported <span className="font-mono">{exportResult.frameCount}</span> frames to{" "}
-            <span className="font-mono text-sky-300">{exportResult.feedbackPath}</span>
-          </span>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleCopyPrompt}
-              className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {copiedPrompt ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Prompt copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copy AI prompt</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void invoke("open_in_explorer", { path: exportResult.bundleDir })}
-              className="h-7 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-100 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <FolderOpen className="w-3.5 h-3.5" />
-              <span>Open folder</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main Workspace: Left (Video + Timeline) | Right (Feedback Chat Sidebar) */}
+      {/* Main Workspace: Left (Video + Timeline) | Right (Feedback Sidebar) */}
       <div className="flex-1 min-h-0 flex">
         {/* Left column */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Video Preview Stage */}
-          <div className="flex-1 min-h-0 bg-[#070B14] flex items-center justify-center p-4 overflow-hidden">
-            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-lg overflow-hidden border border-slate-800 bg-black">
+          <div className="flex-1 min-h-0 bg-[#0A0A0A] flex items-center justify-center p-4 overflow-hidden">
+            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-[6px] overflow-hidden border border-white/[0.086] bg-black">
               <video
                 ref={videoRef}
                 src={videoUrl}
@@ -391,60 +281,52 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 onClick={togglePlay}
                 className="max-w-full max-h-full block cursor-pointer"
               />
-              {selectedRange && (
-                <AnnotationOverlay
-                  tool={drawTool}
-                  currentTimeMs={currentTimeMs}
-                  annotations={selectedRange.annotations}
-                  onAddAnnotation={handleAddAnnotation}
-                />
-              )}
             </div>
           </div>
 
           {/* Transport + Pinning Controls Bar */}
-          <div className="h-12 px-4 bg-[#0B1120] border-t border-slate-800/90 flex items-center justify-between gap-3 shrink-0">
+          <div className="h-11 px-4 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between gap-3 shrink-0">
             {/* Playback controls */}
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs - 1000)}
                 title="Back 1 second"
-                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <SkipBack className="w-4 h-4" strokeWidth={1.75} />
+                <TriageIcon name="skip-back" size={14} />
               </button>
               <button
                 type="button"
                 onClick={togglePlay}
                 title="Play / Pause (Space)"
-                className="h-8 w-8 rounded-lg bg-slate-100 hover:bg-white text-slate-950 flex items-center justify-center transition-colors cursor-pointer"
+                className="btn-primary h-7 w-7 flex items-center justify-center cursor-pointer"
               >
                 {isPlaying ? (
-                  <Pause className="w-4 h-4 fill-current" />
+                  <TriageIcon name="pause" size={14} />
                 ) : (
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                  <TriageIcon name="play" size={14} />
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs + 1000)}
                 title="Forward 1 second"
-                className="p-1.5 rounded-lg text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer"
+                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
               >
-                <SkipForward className="w-4 h-4" strokeWidth={1.75} />
+                <TriageIcon name="skip-forward" size={14} />
               </button>
 
-              <span className="ml-2 font-mono text-xs tabular-nums text-slate-200">
+              <span className="ml-2 font-mono text-[12px] tabular-nums text-[#FAFAFA]">
                 {formatTime(currentTimeMs, true)}{" "}
-                <span className="text-slate-500">/ {formatTime(durationMs, true)}</span>
+                <span className="text-[#737373]">/ {formatTime(durationMs, true)}</span>
               </span>
 
               <button
                 type="button"
                 onClick={cycleSpeed}
                 title="Playback speed"
-                className="ml-1 h-7 px-2 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 font-mono text-[11px] tabular-nums text-slate-300 cursor-pointer"
+                className="btn-secondary ml-1 h-7 px-2 font-mono text-[11px] tabular-nums text-[#D4D4D4] cursor-pointer"
               >
                 {SPEEDS[speedIdx]}x
               </button>
@@ -454,25 +336,25 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                 onClick={() => setLoopRange((v) => !v)}
                 disabled={!selectedRange}
                 title="Loop selected range"
-                className={`h-7 px-2 rounded-md border text-xs flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`h-7 px-2 rounded-[5px] border text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 ${
                   loopRange
-                    ? "bg-[#0EA5E9]/20 border-[#0EA5E9] text-sky-200"
-                    : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
+                    : "bg-white/[0.043] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078]"
                 }`}
               >
-                <Repeat className="w-3.5 h-3.5" strokeWidth={1.75} />
+                <TriageIcon name="repeat" size={13} />
               </button>
             </div>
 
             {/* Pin Start / Pin End Controls */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={handlePinStart}
-                className={`h-8 px-2.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
                   pendingStartMs !== null
-                    ? "bg-[#0EA5E9]/20 border-[#0EA5E9] text-sky-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200"
+                    ? "bg-[#F59E0B]/[0.14] border-[#F59E0B]/45 text-[#FAFAFA]"
+                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
                 }`}
               >
                 <span>Pin start</span>
@@ -481,83 +363,33 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               <button
                 type="button"
                 onClick={handlePinEnd}
-                className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="btn-secondary h-7 px-2.5 text-[11px] text-[#D4D4D4] flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Pin end</span>
                 <span className="kbd">O</span>
               </button>
             </div>
-
-            {/* Frame Draw / Extra Frame Pin Controls (active when a range is selected) */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={() => {
-                  videoRef.current?.pause();
-                  setDrawTool((t) => (t === "rect" ? "none" : "rect"));
-                }}
-                title="Draw highlight box on paused frame"
-                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
-                  drawTool === "rect"
-                    ? "bg-[#F43F5E]/20 border-[#F43F5E] text-rose-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-                }`}
-              >
-                <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Box</span>
-              </button>
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={() => {
-                  videoRef.current?.pause();
-                  setDrawTool((t) => (t === "arrow" ? "none" : "arrow"));
-                }}
-                title="Draw arrow on paused frame"
-                className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
-                  drawTool === "arrow"
-                    ? "bg-[#F43F5E]/20 border-[#F43F5E] text-rose-200"
-                    : "bg-slate-900 hover:bg-slate-800 border-slate-800 text-slate-300"
-                }`}
-              >
-                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Arrow</span>
-              </button>
-              <button
-                type="button"
-                disabled={!selectedRange}
-                onClick={handlePinCurrentFrame}
-                title="Force-include this exact frame on export"
-                className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
-              >
-                <Bookmark className="w-3.5 h-3.5" strokeWidth={1.75} />
-                <span>Pin frame</span>
-              </button>
-            </div>
           </div>
 
-          {/* CapCut-style Timeline */}
+          {/* CapCut-style Matte-Graphite Timeline */}
           <Timeline
             durationMs={durationMs}
             currentTimeMs={currentTimeMs}
-            pins={draft.pins}
             ranges={draft.ranges}
             selectedRangeId={selectedRangeId}
             pendingStartMs={pendingStartMs}
             onSeek={seekTo}
             onSelectRange={setSelectedRangeId}
             onUpdateRangeBounds={(id, startMs, endMs) => updateRange(id, { startMs, endMs })}
-            onPinClick={handlePinMarkerClick}
           />
         </div>
 
-        {/* Right Sidebar: Feedback Chats */}
-        <aside className="w-88 shrink-0 border-l border-slate-800/90 bg-[#0F172A] flex flex-col">
-          <div className="h-12 px-4 border-b border-slate-800/90 flex items-center justify-between shrink-0">
+        {/* Right Sidebar: Feedback Notes */}
+        <aside className="w-88 shrink-0 border-l border-white/[0.086] bg-[#101010] flex flex-col">
+          <div className="h-11 px-4 border-b border-white/[0.086] flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-slate-100">Feedback</span>
-              <span className="text-xs font-mono tabular-nums text-slate-400">
+              <span className="text-[13px] font-semibold text-[#FAFAFA]">Feedback</span>
+              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1]">
                 {draft.ranges.length}
               </span>
             </div>
@@ -570,41 +402,20 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                   Math.min(durationMs, currentTimeMs + 3000)
                 )
               }
-              className="h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 text-xs font-medium inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+              <TriageIcon name="plus" size={13} />
               <span>Add here</span>
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            {/* Show F9 pins as quick-convert chips if user dropped any during recording */}
-            {draft.pins.length > 0 && (
-              <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
-                <div className="text-xs text-slate-400 mb-2">
-                  Live pins from recording ({draft.pins.length})
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {draft.pins.map((pinMs, idx) => (
-                    <button
-                      key={`${pinMs}-${idx}`}
-                      type="button"
-                      onClick={() => handleCreateRangeFromPin(pinMs)}
-                      title="Create feedback range around this pin"
-                      className="px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-mono tabular-nums text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#F43F5E]" />
-                      {formatTime(pinMs)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
+          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
             {draft.ranges.length === 0 ? (
-              <div className="py-12 px-4 text-center text-xs text-slate-400 leading-relaxed">
+              <div className="py-12 px-4 text-center text-[12px] text-[#A1A1A1] leading-relaxed">
                 Scrub to a bug moment, press <span className="kbd">I</span> for start and{" "}
-                <span className="kbd">O</span> for end (or click <strong className="text-slate-200 font-medium">Add here</strong>) to attach a feedback note.
+                <span className="kbd">O</span> for end (or click{" "}
+                <strong className="text-[#FAFAFA] font-medium">Add here</strong>) to attach a
+                feedback note.
               </div>
             ) : (
               draft.ranges.map((range, idx) => {
@@ -616,14 +427,14 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                       setSelectedRangeId(range.id);
                       seekTo(range.startMs);
                     }}
-                    className={`p-3 rounded-xl border transition-colors cursor-pointer ${
+                    className={`p-3 rounded-[6px] border transition-colors cursor-pointer ${
                       isSelected
-                        ? "bg-slate-900 border-[#0EA5E9]/70"
-                        : "bg-slate-900/50 border-slate-800 hover:border-slate-700"
+                        ? "bg-[#171717] border-white/[0.24]"
+                        : "bg-[#171717]/60 border-white/[0.086] hover:border-white/[0.149]"
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-xs font-mono tabular-nums text-sky-300 font-medium">
+                      <span className="text-[11px] font-mono tabular-nums text-[#FAFAFA] font-medium">
                         #{idx + 1} · {formatTime(range.startMs, true)} – {formatTime(range.endMs, true)}
                       </span>
                       <button
@@ -633,9 +444,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                           deleteRange(range.id);
                         }}
                         title="Remove feedback range"
-                        className="p-1 rounded text-slate-500 hover:text-rose-400 transition-colors cursor-pointer"
+                        className="p-1 rounded-[4px] text-[#737373] hover:text-[#FF6568] hover:bg-white/[0.043] transition-colors cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
+                        <TriageIcon name="trash" size={13} />
                       </button>
                     </div>
 
@@ -651,10 +462,10 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                               e.stopPropagation();
                               updateRange(range.id, { tag: active ? undefined : tag });
                             }}
-                            className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                            className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-medium transition-colors cursor-pointer ${
                               active
-                                ? "bg-slate-100 text-slate-950"
-                                : "bg-slate-800/90 text-slate-400 hover:text-slate-200"
+                                ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
+                                : "bg-[#262626] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA]"
                             }`}
                           >
                             {tag}
@@ -669,34 +480,8 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => updateRange(range.id, { comment: e.target.value })}
                       placeholder="Describe what went wrong and what should happen instead"
-                      className="w-full rounded-lg bg-slate-950/90 border border-slate-800 focus:border-[#0EA5E9] focus:outline-none px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 resize-y"
+                      className="w-full rounded-[5px] bg-[#202020] border border-white/[0.086] focus:border-white/[0.24] focus:outline-none px-2.5 py-2 text-[12px] text-[#FAFAFA] placeholder:text-[#737373] resize-y"
                     />
-
-                    {(range.annotations.length > 0 || range.pinnedFrames.length > 0) && (
-                      <div className="mt-2 flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
-                        <span>
-                          {range.annotations.length > 0
-                            ? `${range.annotations.length} highlight${range.annotations.length === 1 ? "" : "s"}`
-                            : ""}
-                          {range.annotations.length > 0 && range.pinnedFrames.length > 0 ? " · " : ""}
-                          {range.pinnedFrames.length > 0
-                            ? `${range.pinnedFrames.length} pinned frame${range.pinnedFrames.length === 1 ? "" : "s"}`
-                            : ""}
-                        </span>
-                        {range.annotations.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              updateRange(range.id, { annotations: [] });
-                            }}
-                            className="text-slate-500 hover:text-rose-400 cursor-pointer"
-                          >
-                            Clear marks
-                          </button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 );
               })
@@ -704,6 +489,13 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
           </div>
         </aside>
       </div>
+
+      {showPromptModal && (
+        <PromptReadyModal
+          session={{ ...draft, durationMs }}
+          onClose={() => setShowPromptModal(false)}
+        />
+      )}
     </div>
   );
 }
