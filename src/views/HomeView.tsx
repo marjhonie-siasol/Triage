@@ -1,4 +1,5 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { useState } from "react";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
 import { formatTime } from "../lib/format";
@@ -32,8 +33,19 @@ export function HomeView({
   onOpenSession,
   onDeleteSession,
 }: HomeViewProps) {
+  const [folderError, setFolderError] = useState<string | null>(null);
   const totalNotes = sessions.reduce((sum, s) => sum + s.ranges.length, 0);
   const latestSession = sessions[0] ?? null;
+  const displayError = error ?? folderError;
+
+  const handleOpenVideosFolder = async () => {
+    setFolderError(null);
+    try {
+      await invoke<string>("open_videos_folder");
+    } catch (err) {
+      setFolderError(`Could not open videos folder: ${String(err)}`);
+    }
+  };
 
   return (
     <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA]">
@@ -46,15 +58,27 @@ export function HomeView({
           </span>
         </div>
 
-        <button
-          type="button"
-          disabled={isStarting}
-          onClick={onStartRecording}
-          className="btn-primary h-8 px-3.5 disabled:opacity-50 text-[12px] flex items-center gap-2 cursor-pointer"
-        >
-          <TriageIcon name="record" size={13} className="text-[#FF6568]" />
-          <span>{isStarting ? "Choose screen to record..." : "New recording"}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleOpenVideosFolder()}
+            title="Open saved videos folder"
+            className="btn-secondary h-8 px-3 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="folder" size={14} className="text-[#A1A1A1]" />
+            <span>Videos folder</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isStarting}
+            onClick={onStartRecording}
+            className="btn-primary h-8 px-3.5 disabled:opacity-50 text-[12px] flex items-center gap-2 cursor-pointer"
+          >
+            <TriageIcon name="record" size={13} className="text-[#FF6568]" />
+            <span>{isStarting ? "Choose screen to record..." : "New recording"}</span>
+          </button>
+        </div>
       </header>
 
       {/* Structural 1px Hairline Status Strip */}
@@ -122,10 +146,10 @@ export function HomeView({
             </div>
           )}
 
-          {error && (
+          {displayError && (
             <div className="mb-5 px-4 py-3 rounded-[6px] bg-[#FF6568]/[0.11] border border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-start gap-2.5">
               <TriageIcon name="alert" size={14} className="text-[#FF6568] mt-0.5 shrink-0" />
-              <span>{error}</span>
+              <span>{displayError}</span>
             </div>
           )}
 

@@ -1,10 +1,11 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
@@ -407,7 +408,96 @@ fn delete_session_in(
     Ok(())
 }
 
-fn list_sessions_in(root: &Path, state: &RecorderState) -> Result<Vec<SessionData>, String> {
+fn parse_session_local_timestamp(session: &SessionData, video_path: &Path) -> DateTime<Local> {
+    if let Ok(parsed) = DateTime::parse_from_rfc3339(&session.created_at) {
+        return parsed.with_timezone(&Local);
+    }
+
+    let id_candidates = [
+        session.id.as_str(),
+        session.id.get(..19).unwrap_or(session.id.as_str()),
+    ];
+    for candidate in id_candidates {
+        if let Ok(naive) = NaiveDateTime::parse_from_str(candidate, "%Y-%m-%d_%H-%M-%S") {
+            if let Some(dt) = Local.from_local_datetime(&naive).earliest() {
+                return dt;
+            }
+        }
+    }
+
+    if let Ok(modified) = fs::metadata(video_path).and_then(|m| m.modified()) {
+        return DateTime::<Local>::from(modified);
+    }
+
+    Local::now()
+}
+
+fn move_file_cross_device(src: &Path, dst: &Path) -> Result<(), String> {
+    if fs::rename(src, dst).is_ok() {
+        return Ok(());
+    }
+    fs::copy(src, dst).map_err(|e| {
+        let _ = fs::remove_file(dst);
+        format!("Failed copying legacy video to Videos folder: {e}")
+    })?;
+    if let Err(e) = fs::remove_file(src) {
+        let _ = fs::remove_file(dst);
+        return Err(format!("Failed removing original legacy video after copy: {e}"));
+    }
+    Ok(())
+}
+
+fn migrate_legacy_session_video(
+    session: &mut SessionData,
+    session_dir: &Path,
+    meta_path: &Path,
+    videos_dir: &Path,
+) {
+    let source_path = PathBuf::from(&session.video_path);
+    let Some(canon_source) = resolve_contained_video_path(&source_path, &[session_dir]) else {
+        return;
+    };
+
+    if let Ok(canon_videos) = fs::canonicalize(videos_dir) {
+        if canon_source.starts_with(&canon_videos) {
+            return;
+        }
+    }
+
+    // Preserve the real container extension; never mislabel an unknown or WebM file as MP4.
+    let Some(raw_ext) = source_path.extension().and_then(|e| e.to_str()) else {
+        return;
+    };
+    let Ok(ext) = validate_video_extension(Some(raw_ext)) else {
+        return;
+    };
+
+    if fs::create_dir_all(videos_dir).is_err() {
+        return;
+    }
+
+    let timestamp = parse_session_local_timestamp(session, &source_path);
+    let target_path = unique_video_path(videos_dir, timestamp, ext);
+
+    if move_file_cross_device(&source_path, &target_path).is_err() {
+        return;
+    }
+
+    let mut updated = session.clone();
+    updated.video_path = target_path.to_string_lossy().to_string();
+
+    if write_json_atomic(meta_path, &updated).is_ok() {
+        *session = updated;
+    } else {
+        let _ = move_file_cross_device(&target_path, &source_path);
+    }
+}
+
+fn list_sessions_in(
+    root: &Path,
+    videos_dir: &Path,
+    state: &RecorderState,
+) -> Result<Vec<SessionData>, String> {
     let mut sessions = Vec::new();
 
     for entry in fs::read_dir(root).map_err(|e| e.to_string())? {
@@ -419,20 +509,33 @@ fn list_sessions_in(root: &Path, state: &RecorderState) -> Result<Vec<SessionDat
         if !path.is_dir() {
             continue;
         }
+        let dir_name = entry.file_name().to_str().map(str::to_string);
         let meta_path = path.join("session.json");
         if meta_path.is_file() {
             if let Ok(raw) = fs::read_to_string(&meta_path) {
-                if let Ok(session) = serde_json::from_str::<SessionData>(&raw) {
+                if let Ok(mut session) = serde_json::from_str::<SessionData>(&raw) {
+                    let is_active = {
+                        let guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
+                        dir_name
+                            .as_deref()
+                            .map(|name| guard.contains_key(name))
+                            .unwrap_or(false)
+                            || guard.contains_key(&session.id)
+                    };
+                    if !is_active {
+                        migrate_legacy_session_video(&mut session, &path, &meta_path, videos_dir);
+                    }
                     sessions.push(session);
                 }
             }
         } else {
-            let guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-            let is_active = entry
-                .file_name()
-                .to_str()
-                .map(|name| guard.contains_key(name))
-                .unwrap_or(false);
+            let is_active = {
+                let guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
+                dir_name
+                    .as_deref()
+                    .map(|name| guard.contains_key(name))
+                    .unwrap_or(false)
+            };
             if !is_active && !meta_path.is_file() {
                 let _ = fs::remove_dir_all(&path);
             }
@@ -497,7 +600,39 @@ pub fn list_sessions(
     state: tauri::State<'_, RecorderState>,
 ) -> Result<Vec<SessionData>, String> {
     let root = sessions_root(&app)?;
-    list_sessions_in(&root, &state)
+    let videos_dir = videos_sessions_dir(&app)?;
+    list_sessions_in(&root, &videos_dir, &state)
+}
+
+#[tauri::command]
+pub fn open_videos_folder(app: AppHandle) -> Result<String, String> {
+    let dir = videos_sessions_dir(&app)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
+    }
+
+    Ok(dir.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -517,7 +652,6 @@ pub fn delete_session(app: AppHandle, session_id: String) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -888,7 +1022,8 @@ mod tests {
         fs::create_dir_all(&orphan_zero_webm).expect("create zero-byte orphan");
         File::create(orphan_zero_webm.join("recording.webm")).expect("create 0-byte webm");
 
-        let sessions = list_sessions_in(env.sessions_root(), &state).expect("list sessions");
+        let sessions =
+            list_sessions_in(env.sessions_root(), env.videos_dir(), &state).expect("list sessions");
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, valid_id);
 
@@ -960,5 +1095,128 @@ mod tests {
         assert!(!serialized.contains("annotations"));
         assert!(!serialized.contains("pinnedFrames"));
         assert!(!serialized.contains("lastExportDir"));
+    }
+
+    #[test]
+    fn list_sessions_migrates_legacy_appdata_video_preserving_webm_and_is_idempotent() {
+        let env = TempStorageEnv::new("legacy_migrate");
+        let state = RecorderState::default();
+
+        // Create a legacy AppData session whose recording.webm lives inside appdata/sessions/<id>/.
+        let id = "2026-12-24_20-05-12".to_string();
+        let dt = local_dt(2026, 12, 24, 20, 5, 12);
+        let session_dir = env.sessions_root().join(&id);
+        fs::create_dir_all(&session_dir).expect("create legacy session dir");
+        let legacy_video = session_dir.join("recording.webm");
+        let thumb_path = session_dir.join("thumb.png");
+        fs::write(&legacy_video, b"legacy-webm-bytes").expect("write legacy webm");
+        fs::write(&thumb_path, b"legacy-thumb-bytes").expect("write legacy thumb");
+
+        let legacy_session = SessionData {
+            id: id.clone(),
+            title: "Legacy QA Pass".to_string(),
+            created_at: dt.to_rfc3339(),
+            duration_ms: 12_500,
+            video_path: legacy_video.to_string_lossy().to_string(),
+            thumb_path: Some(thumb_path.to_string_lossy().to_string()),
+            ranges: Vec::new(),
+        };
+        write_json_atomic(&session_dir.join("session.json"), &legacy_session)
+            .expect("write legacy session.json");
+
+        // First list_sessions migrates the video into Videos/Triage/Sessions and updates session.json.
+        let sessions_first = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+            .expect("first list_sessions");
+        assert_eq!(sessions_first.len(), 1);
+
+        let expected_video = env.videos_dir().join("triage_12-24-2026_08-05-12PM.webm");
+        assert_eq!(PathBuf::from(&sessions_first[0].video_path), expected_video);
+        assert!(expected_video.is_file(), "migrated .webm must exist in Videos/Triage/Sessions");
+        assert_eq!(
+            fs::read(&expected_video).expect("read migrated video"),
+            b"legacy-webm-bytes"
+        );
+        assert!(!legacy_video.exists(), "original legacy video in AppData should be moved");
+        assert!(thumb_path.is_file(), "thumb.png must stay in AppData");
+
+        // Verify persisted session.json was atomically updated.
+        let persisted_raw =
+            fs::read_to_string(session_dir.join("session.json")).expect("read updated session.json");
+        let persisted: SessionData =
+            serde_json::from_str(&persisted_raw).expect("parse updated session.json");
+        assert_eq!(PathBuf::from(&persisted.video_path), expected_video);
+
+        // Second list_sessions is completely idempotent (no duplicate file or rename).
+        let sessions_second = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+            .expect("second list_sessions");
+        assert_eq!(sessions_second.len(), 1);
+        assert_eq!(PathBuf::from(&sessions_second[0].video_path), expected_video);
+
+        let video_entries: Vec<String> = fs::read_dir(env.videos_dir())
+            .expect("read videos dir")
+            .filter_map(|e| e.ok())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        assert_eq!(video_entries, vec!["triage_12-24-2026_08-05-12PM.webm"]);
+    }
+
+    #[test]
+    fn list_sessions_migration_skips_active_and_falls_back_to_session_id_timestamp() {
+        let env = TempStorageEnv::new("legacy_migrate_edge");
+        let state = RecorderState::default();
+
+        // 1. Legacy session with unparseable created_at falls back to session.id local timestamp.
+        let fallback_id = "2026-01-05_09-04-03".to_string();
+        let fallback_dir = env.sessions_root().join(&fallback_id);
+        fs::create_dir_all(&fallback_dir).expect("create fallback dir");
+        let fallback_video = fallback_dir.join("recording.mp4");
+        fs::write(&fallback_video, b"legacy-mp4-bytes").expect("write legacy mp4");
+        let fallback_session = SessionData {
+            id: fallback_id.clone(),
+            title: "Fallback Timestamp".to_string(),
+            created_at: "not-a-timestamp".to_string(),
+            duration_ms: 5_000,
+            video_path: fallback_video.to_string_lossy().to_string(),
+            thumb_path: None,
+            ranges: Vec::new(),
+        };
+        write_json_atomic(&fallback_dir.join("session.json"), &fallback_session)
+            .expect("write fallback session.json");
+
+        // 2. Finalizing session in ActiveRecordings must NOT be migrated while in progress.
+        let finalizing_id = "2026-01-05_09-05-00".to_string();
+        let finalizing_dir = env.sessions_root().join(&finalizing_id);
+        fs::create_dir_all(&finalizing_dir).expect("create finalizing dir");
+        let finalizing_video = finalizing_dir.join("recording.webm");
+        fs::write(&finalizing_video, b"still-finalizing").expect("write finalizing webm");
+        let finalizing_session = SessionData {
+            id: finalizing_id.clone(),
+            title: "Finalizing".to_string(),
+            created_at: local_dt(2026, 1, 5, 9, 5, 0).to_rfc3339(),
+            duration_ms: 2_000,
+            video_path: finalizing_video.to_string_lossy().to_string(),
+            thumb_path: None,
+            ranges: Vec::new(),
+        };
+        write_json_atomic(&finalizing_dir.join("session.json"), &finalizing_session)
+            .expect("write finalizing session.json");
+        state
+            .active
+            .lock()
+            .unwrap()
+            .insert(finalizing_id.clone(), RecordingEntry::Finalizing(finalizing_video.clone()));
+
+        let sessions = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+            .expect("list sessions");
+        assert_eq!(sessions.len(), 2);
+
+        let expected_fallback = env.videos_dir().join("triage_01-05-2026_09-04-03AM.mp4");
+        assert!(expected_fallback.is_file(), "fallback session should migrate preserving .mp4");
+        assert!(!fallback_video.exists());
+
+        assert!(
+            finalizing_video.is_file(),
+            "finalizing session in ActiveRecordings must not be migrated"
+        );
     }
 }
