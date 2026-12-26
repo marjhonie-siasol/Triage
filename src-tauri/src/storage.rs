@@ -1,5 +1,6 @@
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -112,8 +113,7 @@ pub(crate) fn format_video_stem(
         stem.push_str(&valid_res);
     }
     if let Ok(Some(valid_fps)) = validate_frame_rate(frame_rate) {
-        stem.push('_');
-        stem.push_str(&format!("{valid_fps}fps"));
+        let _ = write!(stem, "_{valid_fps}fps");
     }
     stem
 }
@@ -603,6 +603,16 @@ mod tests {
             Some("triage_12-27-2026_03-28-29AM_1080p_30fps.mp4")
         );
 
+        // Partial metadata (e.g. Sprint 8 sessions with resolution only) avoids fabricating FPS.
+        assert_eq!(
+            format_video_stem(am_dt, Some("1440p"), None),
+            "triage_12-27-2026_03-28-29AM_1440p"
+        );
+        assert_eq!(
+            format_video_stem(am_dt, None, Some(60)),
+            "triage_12-27-2026_03-28-29AM_60fps"
+        );
+
         // Invalid tokens are ignored defensively and never injected into filenames.
         assert_eq!(
             format_video_stem(am_dt, Some("../evil"), Some(120)),
@@ -1064,16 +1074,28 @@ mod tests {
         let saved: SessionData = serde_json::from_str(&saved_raw).expect("parse saved session");
         assert_eq!(saved.frame_rate, Some(60));
 
-        let mut invalid = valid;
-        invalid.id = "2026-12-27_03-28-30".to_string();
-        invalid.frame_rate = Some(120);
+        let mut invalid_fps = valid.clone();
+        invalid_fps.id = "2026-12-27_03-28-30".to_string();
+        invalid_fps.frame_rate = Some(120);
         assert!(
-            save_session_in(env.sessions_root(), &invalid).is_err(),
+            save_session_in(env.sessions_root(), &invalid_fps).is_err(),
             "save_session must reject unsupported frame rate"
         );
         assert!(
             !env.sessions_root().join("2026-12-27_03-28-30").exists(),
             "rejected save_session must not create session dir"
+        );
+
+        let mut invalid_res = valid;
+        invalid_res.id = "2026-12-27_03-28-31".to_string();
+        invalid_res.resolution = Some("720p".to_string());
+        assert!(
+            save_session_in(env.sessions_root(), &invalid_res).is_err(),
+            "save_session must reject unsupported resolution"
+        );
+        assert!(
+            !env.sessions_root().join("2026-12-27_03-28-31").exists(),
+            "rejected save_session with invalid resolution must not create session dir"
         );
     }
 }
