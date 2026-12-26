@@ -188,6 +188,9 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
                 onChange({ ...settings, frameRate: Number(fps) as FrameRate })
               }
             />
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+              Applies to new recordings only — existing sessions keep their original frame rate. 60 fps is smoother; 30 fps creates smaller files.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -207,7 +210,7 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
               }
             />
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              Captures computer and app audio only — never your microphone.
+              Applies to new recordings only — captures computer and app audio, never your microphone.
             </p>
           </div>
 

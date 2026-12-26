@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
 import type { FrameRate, RecordingResolution } from "../lib/settings";
@@ -40,43 +39,19 @@ export function HomeView({
   onDeleteSession,
   onOpenSettings,
 }: HomeViewProps) {
-  const [folderError, setFolderError] = useState<string | null>(null);
-  const displayError = error ?? folderError;
-
-  const handleOpenVideosFolder = async () => {
-    setFolderError(null);
-    try {
-      await invoke<string>("open_videos_folder");
-    } catch (err) {
-      setFolderError(`Could not open videos folder: ${String(err)}`);
-    }
-  };
-
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Open Header */}
       <header className="min-h-14 px-6 py-2.5 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={isStarting}
-            onClick={onStartRecording}
-            className="btn-primary h-9 px-4 disabled:opacity-50 text-sm inline-flex items-center gap-2 cursor-pointer"
-          >
-            <TriageIcon name="record" size={15} className="text-[var(--accent-coral)]" />
-            <span>{isStarting ? "Starting..." : "New recording"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleOpenVideosFolder()}
-            title="Open Videos\Triage\Sessions folder"
-            className="btn-ghost h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
-          >
-            <TriageIcon name="folder" size={16} />
-            <span>Videos folder</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={isStarting}
+          onClick={onStartRecording}
+          className="btn-primary h-9 px-4 disabled:opacity-50 text-sm inline-flex items-center gap-2 cursor-pointer"
+        >
+          <TriageIcon name="record" size={15} className="text-[var(--accent-coral)]" />
+          <span>{isStarting ? "Starting..." : "New recording"}</span>
+        </button>
 
         <button
           type="button"
@@ -93,19 +68,19 @@ export function HomeView({
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto px-6 py-8">
         <div className="max-w-6xl mx-auto">
-          {displayError && (
+          {error && (
             <div className="mb-6 px-5 py-3.5 rounded-xl bg-[var(--accent-coral-soft)] border border-[var(--accent-coral-border)] text-sm text-[var(--text-primary)] flex items-start gap-3">
               <TriageIcon
                 name="alert"
                 size={16}
                 className="text-[var(--accent-coral)] mt-0.5 shrink-0"
               />
-              <span>{displayError}</span>
+              <span>{error}</span>
             </div>
           )}
 
           {sessions.length === 0 ? (
-            <div className="max-w-2xl mx-auto pt-12 pb-8">
+            <div className="max-w-xl mx-auto pt-16 pb-8">
               <img
                 src="/logo.svg"
                 alt=""
@@ -113,52 +88,12 @@ export function HomeView({
               />
 
               <h1 className="text-[1.75rem] leading-[1.2] font-medium tracking-[-0.015em] text-[var(--text-primary)] mb-3">
-                Capture bugs, pin moments, copy a prompt
+                Record, pin feedback, copy a prompt
               </h1>
 
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-xl">
-                Record any screen or window locally as H.264 MP4 with computer audio enabled by
-                default (never your microphone). Sessions save directly to{" "}
-                <span className="font-mono text-xs text-[var(--text-primary)]">
-                  Videos\Triage\Sessions
-                </span>{" "}
-                with nothing uploaded, ready to annotate and paste into Claude Code, Antigravity,
-                or Codex.
+              <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                Start a new recording to capture a screen or window locally.
               </p>
-
-              <div className="mt-10 pt-8 border-t border-[var(--border-seam)] grid grid-cols-1 sm:grid-cols-3 gap-8">
-                <div>
-                  <div className="text-xs tabular-nums text-[var(--text-muted)] mb-2">01</div>
-                  <div className="text-sm font-medium text-[var(--text-primary)] mb-1.5">
-                    Record locally
-                  </div>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Choose a screen or window, record locally as MP4, and stop anytime from the
-                    floating pill.
-                  </p>
-                </div>
-
-                <div>
-                  <div className="text-xs tabular-nums text-[var(--text-muted)] mb-2">02</div>
-                  <div className="text-sm font-medium text-[var(--text-primary)] mb-1.5">
-                    Pin feedback
-                  </div>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Mark <span className="kbd">I</span> and <span className="kbd">O</span> ranges
-                    on the timeline, tag issues, and note expected behavior.
-                  </p>
-                </div>
-
-                <div>
-                  <div className="text-xs tabular-nums text-[var(--text-muted)] mb-2">03</div>
-                  <div className="text-sm font-medium text-[var(--text-primary)] mb-1.5">
-                    Prompt Ready
-                  </div>
-                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Copy a structured plain-text prompt ready to paste into your coding agent.
-                  </p>
-                </div>
-              </div>
             </div>
           ) : (
             <>
@@ -200,9 +135,10 @@ export function HomeView({
                               ? "1 feedback"
                               : `${session.ranges.length} feedbacks`}
                           </span>
-                          {session.resolution && (
-                            <span className="tabular-nums text-[var(--text-muted)]">
-                              {session.resolution}
+                          {(session.resolution || session.frameRate != null) && (
+                            <span className="inline-flex items-center gap-1.5 tabular-nums text-[var(--text-muted)]">
+                              {session.resolution && <span>{session.resolution}</span>}
+                              {session.frameRate != null && <span>{session.frameRate} fps</span>}
                             </span>
                           )}
                         </div>
