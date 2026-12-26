@@ -10,9 +10,17 @@
 
 ## What It Does
 
-1. **Record locally (with optional system audio)** — Start a local screen or window recording with a click-through 4-edge coral screen border and floating Stop pill (both excluded from the recorded video). Check **"Share system audio"** in the picker to capture computer/system audio — Triage never accesses or records your microphone. Nothing is shared or uploaded; clicking **Stop** on the floating pill (or in the Triage window) saves an `.mp4` recording (`.webm` fallback if MP4 capture is unavailable) directly to `Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4` and opens it in the Editor.
-2. **Pin `[start, end]` on the slim rail & write feedback** — Review the recording in a matte-graphite timeline editor with playback speed, loop, and mute/volume controls (`0%`–`100%`, persisted across sessions). Pinned `[start, end]` ranges (`I` / `O`) highlight directly on the slim horizontal scrub rail with draggable start/end edge ticks and compact `#1` / `#2` chips above each segment; attach notes and optional tags (`Bug` / `UI` / `Behavior`).
-3. **Click Prompt Ready & Copy** — Click **Prompt Ready** to preview the structured plain-text prompt (local recording path, duration, and chronologically sorted timestamped notes), then click **Copy** and paste directly into **Claude Code**, **Antigravity**, or **Codex**.
+1. **Record locally (with optional system audio)** — Start a local screen or window recording (`1080p` default, or `1440p` / `2160p` in Settings) with a click-through 4-edge coral screen border and floating Stop pill (both excluded from the recorded video). Check **"Share system audio"** in the picker to capture computer/system audio — Triage never accesses or records your microphone. Nothing is shared or uploaded; clicking **Stop** on the floating pill (or in the Triage window) saves an `.mp4` recording (`.webm` fallback if MP4 capture is unavailable) directly to `Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4` and opens it in the Editor.
+2. **Pin `[start, end]` on the slim rail & write feedback** — Review the recording in an open, calm `Google Sans Flex` timeline editor supporting Dark and Light themes, playback speed, loop, and mute/volume controls (`0%`–`100%`, persisted across sessions). Pinned `[start, end]` ranges (`I` / `O`) highlight directly on the slim horizontal scrub rail with draggable start/end edge ticks and compact `#1` / `#2` chips above each segment; attach notes and optional tags (`Bug` / `UI` / `Behavior`).
+3. **Click Prompt Ready & Copy** — Click **Prompt Ready** to preview the structured plain-text prompt (local recording path, duration, saved recording resolution when present, and chronologically sorted timestamped notes), then click **Copy** and paste directly into **Claude Code**, **Antigravity**, or **Codex**.
+
+## Settings & Appearance
+
+Open **Settings** from the gear button in either the **Home** or **Editor** header (changes apply immediately and stay synced across windows):
+
+- **Recording Resolution:** Choose **`1080p`** (default, 4 Mbps), **`1440p`** (7 Mbps), or **`2160p`** (12 Mbps). Each recording's resolution is saved onto its session metadata and automatically included in the **Prompt Ready** output.
+- **Appearance (Theme):** Switch cleanly between **Dark** (default) and **Light** themes built on calm, open `Google Sans Flex` surfaces and accessible contrast tokens.
+- **Interface Size (UI Size):** Choose **Small** (default), **Medium**, or **Large** for crisp `rem`-based layout, typography, and icon scaling.
 
 ## Download
 
