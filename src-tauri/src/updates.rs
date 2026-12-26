@@ -249,12 +249,24 @@ mod tests {
 
     #[test]
     fn tauri_configs_have_expected_beta_and_dev_window_titles() {
+        let canonical_version = include_str!("../../VERSION").trim();
+        assert!(
+            !canonical_version.is_empty(),
+            "VERSION file should not be empty"
+        );
+
+        let pkg_json: serde_json::Value =
+            serde_json::from_str(include_str!("../../package.json"))
+                .expect("package.json should parse as valid JSON");
+        assert_eq!(pkg_json["version"], canonical_version);
+
         let prod_conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.conf.json"))
                 .expect("tauri.conf.json should parse as valid JSON");
         assert_eq!(prod_conf["productName"], "Triage");
         assert_eq!(prod_conf["identifier"], "com.triage.desktop");
-        assert_eq!(prod_conf["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), canonical_version);
+        assert_eq!(prod_conf["version"], canonical_version);
 
         let prod_main = prod_conf["app"]["windows"]
             .as_array()
