@@ -254,7 +254,7 @@ mod tests {
                 .expect("tauri.conf.json should parse as valid JSON");
         assert_eq!(prod_conf["productName"], "Triage");
         assert_eq!(prod_conf["identifier"], "com.triage.desktop");
-        assert_eq!(prod_conf["version"], "0.1.0");
+        assert_eq!(prod_conf["version"], env!("CARGO_PKG_VERSION"));
 
         let prod_main = prod_conf["app"]["windows"]
             .as_array()
