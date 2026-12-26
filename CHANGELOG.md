@@ -5,7 +5,14 @@ Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATC
 
 ## [Unreleased]
 
-<!-- Upcoming changes targeting dev go here. -->
+### Added
+- **System/computer audio capture (no microphone):** `getDisplayMedia` now requests optional system/loopback audio when **"Share system audio"** is checked in the screen picker (never accessing your microphone via `getUserMedia`), with `hasAudio` track detection, audio+video MP4 (`H.264 + AAC`) and WebM (`VP9/VP8 + Opus`) codec prioritization at `128 kbps`, safe runtime fallback to video-only capture, and expanded unit tests.
+- **Editor playback volume & mute control:** Added a matte-graphite mute toggle (`volume` and `volume-mute` uniform `24x24` SVG icons), slim horizontal volume slider (`0%`–`100%`), and `tabular-nums` percentage readout in `EditorView`'s transport bar synced with the `<video>` element and persisted in `localStorage`.
+- **Isolated `Triage (Dev)` dogfooding sandbox:** Added `src-tauri/tauri.dev.conf.json` (`Triage (Dev)`, `com.triage.desktop.dev`, `$VIDEO/Triage-Dev/Sessions/**`), automatic dev-config injection for `npm run tauri dev` via `scripts/tauri-cli.mjs` (leaving `npm run tauri build` 100% production), and `cfg!(debug_assertions)` storage isolation under `Videos/Triage-Dev/Sessions/`.
+
+### Changed
+- **Slim rail-based timeline range markers:** Redesigned `Timeline` to highlight pinned `[start, end]` segments directly on the slim horizontal scrub rail with draggable start/end edge ticks and compact clickable `#1`/`#2` chips above each segment instead of tall range boxes, while preserving the `#FAFAFA` playhead blade, amber `In` tick, and full-track scrubbing.
+- **Recording notices & contributor documentation:** Updated `HomeView`, `RecordingView`, `README.md`, and `CONTRIBUTING.md` to document optional system audio capture (no microphone), Editor volume/mute controls, slim rail timeline markers, and side-by-side `Triage (Dev)` dogfooding.
 
 ## [0.1.0] - 2026-12-24
 
