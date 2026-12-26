@@ -324,34 +324,6 @@ fn exclude_pill_from_capture(pill: &tauri::WebviewWindow) {
     }
 }
 
-fn resolve_fallback_monitor_bounds(app: &AppHandle) -> MonitorBounds {
-    let monitor = app
-        .get_webview_window("main")
-        .and_then(|w| w.current_monitor().ok().flatten())
-        .or_else(|| app.primary_monitor().ok().flatten());
-
-    match monitor {
-        Some(m) => {
-            let pos = *m.position();
-            let size = *m.size();
-            MonitorBounds {
-                x: pos.x,
-                y: pos.y,
-                width: size.width,
-                height: size.height,
-                scale_factor: m.scale_factor(),
-            }
-        }
-        None => MonitorBounds {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1080,
-            scale_factor: 1.0,
-        },
-    }
-}
-
 /// Shows the 4-side + corner faded bezel glow and invisible floating pill on the exact target
 /// monitor, then minimizes the main window cleanly.
 pub fn show_overlays_for_monitor(app: &AppHandle, bounds: MonitorBounds) -> Result<(), String> {
@@ -403,21 +375,6 @@ pub fn hide_overlays_and_restore_main(app: &AppHandle) {
         let _ = main.show();
         let _ = main.set_focus();
     }
-}
-
-#[tauri::command]
-pub async fn start_recording_overlays(
-    app: AppHandle,
-    bounds: Option<MonitorBounds>,
-) -> Result<(), String> {
-    let target = bounds.unwrap_or_else(|| resolve_fallback_monitor_bounds(&app));
-    show_overlays_for_monitor(&app, target)
-}
-
-#[tauri::command]
-pub async fn stop_recording_overlays(app: AppHandle) -> Result<(), String> {
-    hide_overlays_and_restore_main(&app);
-    Ok(())
 }
 
 #[tauri::command]

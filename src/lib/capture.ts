@@ -277,8 +277,8 @@ export async function beginNativeRecording(
       stop,
     };
 
-    handlers.onBytesWritten?.(bytesWritten);
     handlers.onStarted?.(activeRecorder);
+    handlers.onBytesWritten?.(bytesWritten);
 
     if (pendingStop) {
       void stop();

@@ -121,6 +121,7 @@ function MainApp() {
     if (isStarting || recorderRef.current) return;
     setError(null);
     setPickerError(null);
+    setRecordingBytesWritten(0);
     setIsStarting(true);
 
     const targetResolution = settings.resolution;
@@ -142,7 +143,6 @@ function MainApp() {
           setRecordingResolution(startedRecorder.resolution);
           setRecordingFrameRate(startedRecorder.frameRate);
           setRecordingSystemAudio(targetSystemAudio);
-          setRecordingBytesWritten(0);
           setIsStopping(false);
         },
         onStopping: () => {

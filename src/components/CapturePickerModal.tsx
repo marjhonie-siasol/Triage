@@ -64,6 +64,12 @@ export function CapturePickerModal({
   }, [isStarting]);
 
   useEffect(() => {
+    if (startError) {
+      void fetchSources();
+    }
+  }, [startError, fetchSources]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !isStarting) {
         e.preventDefault();
