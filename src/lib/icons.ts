@@ -13,6 +13,7 @@ export const TRIAGE_ICON_NAMES = [
   "plus",
   "record",
   "repeat",
+  "settings",
   "skip-back",
   "skip-forward",
   "stop",

@@ -2,6 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionData } from "./types/session";
 import { beginScreenRecording, type ActiveRecorder } from "./lib/capture";
+import {
+  applySettingsToDocument,
+  emitSettingsChanged,
+  listenSettingsChanged,
+  loadSettings,
+  saveSettings,
+  type TriageSettings,
+} from "./lib/settings";
+import { SettingsModal } from "./components/SettingsModal";
 import { HomeView } from "./views/HomeView";
 import { EditorView } from "./views/EditorView";
 import { RecordingPill } from "./views/RecordingPill";
@@ -26,12 +35,41 @@ export function App() {
 function MainApp() {
   const [sessions, setSessions] = useState<SessionData[]>([]);
   const [activeSession, setActiveSession] = useState<SessionData | null>(null);
+  const [settings, setSettings] = useState<TriageSettings>(() => loadSettings());
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
   const [recordingBytesWritten, setRecordingBytesWritten] = useState(0);
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const recorderRef = useRef<ActiveRecorder | null>(null);
+
+  useEffect(() => {
+    applySettingsToDocument(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    const unlistenPromise = listenSettingsChanged((next) => {
+      applySettingsToDocument(next);
+      setSettings((prev) =>
+        prev.resolution === next.resolution &&
+        prev.theme === next.theme &&
+        prev.uiSize === next.uiSize
+          ? prev
+          : next
+      );
+    });
+    return () => {
+      void unlistenPromise.then((fn) => fn());
+    };
+  }, []);
+
+  const handleUpdateSettings = useCallback((next: TriageSettings) => {
+    const saved = saveSettings(next);
+    applySettingsToDocument(saved);
+    setSettings(saved);
+    void emitSettingsChanged(saved);
+  }, []);
 
   const loadSessions = useCallback(async () => {
     try {
@@ -49,10 +87,12 @@ function MainApp() {
   const handleStartRecording = async () => {
     if (isStarting || recorderRef.current) return;
     setError(null);
+    setShowSettingsModal(false);
     setIsStarting(true);
     let ended = false;
     try {
       const active = await beginScreenRecording({
+        resolution: settings.resolution,
         onStarted: (startedRecorder) => {
           recorderRef.current = startedRecorder;
           setRecordingStartedAt(startedRecorder.startedAt);
@@ -122,25 +162,47 @@ function MainApp() {
 
   if (activeSession) {
     return (
-      <EditorView
-        session={activeSession}
-        onBack={() => {
-          setActiveSession(null);
-          void loadSessions();
-        }}
-        onSessionUpdated={handleSessionUpdated}
-      />
+      <>
+        <EditorView
+          session={activeSession}
+          isSettingsOpen={showSettingsModal}
+          onBack={() => {
+            setActiveSession(null);
+            void loadSessions();
+          }}
+          onOpenSettings={() => setShowSettingsModal(true)}
+          onSessionUpdated={handleSessionUpdated}
+        />
+        {showSettingsModal && (
+          <SettingsModal
+            settings={settings}
+            onChange={handleUpdateSettings}
+            onClose={() => setShowSettingsModal(false)}
+          />
+        )}
+      </>
     );
   }
 
   return (
-    <HomeView
-      sessions={sessions}
-      isStarting={isStarting}
-      error={error}
-      onStartRecording={handleStartRecording}
-      onOpenSession={setActiveSession}
-      onDeleteSession={handleDeleteSession}
-    />
+    <>
+      <HomeView
+        sessions={sessions}
+        recordingResolution={settings.resolution}
+        isStarting={isStarting}
+        error={error}
+        onStartRecording={handleStartRecording}
+        onOpenSession={setActiveSession}
+        onDeleteSession={handleDeleteSession}
+        onOpenSettings={() => setShowSettingsModal(true)}
+      />
+      {showSettingsModal && (
+        <SettingsModal
+          settings={settings}
+          onChange={handleUpdateSettings}
+          onClose={() => setShowSettingsModal(false)}
+        />
+      )}
+    </>
   );
 }

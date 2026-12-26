@@ -117,6 +117,15 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
               <span className="font-mono tabular-nums text-[#FAFAFA]">
                 {formatTime(session.durationMs)}
               </span>
+
+              {session.resolution && (
+                <>
+                  <span className="text-[#737373]">Resolution</span>
+                  <span className="font-mono tabular-nums text-[#FAFAFA]">
+                    {session.resolution}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 

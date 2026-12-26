@@ -12,7 +12,9 @@ import { TriageIcon } from "../components/TriageIcon";
 
 interface EditorViewProps {
   session: SessionData;
+  isSettingsOpen?: boolean;
   onBack: () => void;
+  onOpenSettings: () => void;
   onSessionUpdated: (updated: SessionData) => void;
 }
 
@@ -49,7 +51,13 @@ function writeAudioPrefs(prefs: AudioPrefs): void {
   }
 }
 
-export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProps) {
+export function EditorView({
+  session,
+  isSettingsOpen = false,
+  onBack,
+  onOpenSettings,
+  onSessionUpdated,
+}: EditorViewProps) {
   const [draft, setDraft] = useState<SessionData>(session);
   const [selectedRangeId, setSelectedRangeId] = useState<string | null>(
     session.ranges[0]?.id ?? null
@@ -199,9 +207,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
     }
   };
 
-  // Keyboard shortcuts (ignored while modal is open or while typing in an input or textarea)
+  // Keyboard shortcuts (ignored while a modal is open or while typing in an input or textarea)
   useEffect(() => {
-    if (showPromptModal) return;
+    if (showPromptModal || isSettingsOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
@@ -300,9 +308,26 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
             />
             <span>{saveState === "saving" ? "Saving..." : "Saved"}</span>
           </span>
+
+          {draft.resolution && (
+            <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1]">
+              {draft.resolution}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Settings"
+            aria-label="Settings"
+            className="btn-secondary h-7 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="settings" size={13} className="text-[#A1A1A1]" />
+            <span>Settings</span>
+          </button>
+
           <button
             type="button"
             disabled={draft.ranges.length === 0}

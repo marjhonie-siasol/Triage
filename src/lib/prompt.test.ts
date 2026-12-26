@@ -218,3 +218,48 @@ test("buildPlainPrompt handles empty ranges cleanly with no trailing junk", () =
   assert.ok(!prompt.endsWith("\n"));
   assert.doesNotMatch(prompt, /[#*`>]/);
 });
+
+test("buildPlainPrompt includes Resolution right after Duration when present and omits when absent", () => {
+  const withResolution: SessionData = {
+    id: "2026-12-26_15-00-00",
+    title: "High DPI Pass",
+    createdAt: "2026-12-26T15:00:00+00:00",
+    durationMs: 75_000,
+    videoPath: "Videos\\Triage\\Sessions\\triage_12-26-2026_03-00-00PM.mp4",
+    resolution: "1440p",
+    ranges: [
+      {
+        id: "r1",
+        startMs: 10_000,
+        endMs: 20_000,
+        tag: "UI",
+        comment: "Sidebar spacing shifts slightly on resize.",
+      },
+    ],
+  };
+
+  const promptWithRes = buildPlainPrompt(withResolution);
+  assert.equal(
+    promptWithRes,
+    [
+      "Triage QA Feedback — High DPI Pass",
+      "Recording: Videos\\Triage\\Sessions\\triage_12-26-2026_03-00-00PM.mp4",
+      "Duration: 01:15",
+      "Resolution: 1440p",
+      "",
+      "Review the recording at each [start – end] timestamp below (if you cannot read this video natively, use ffmpeg to extract frames from those exact ranges) and fix each issue.",
+      "",
+      "1. [00:10 – 00:20] · UI",
+      "Sidebar spacing shifts slightly on resize.",
+    ].join("\n")
+  );
+  assert.doesNotMatch(promptWithRes, /[#*`>]/);
+
+  const withoutResolution: SessionData = {
+    ...withResolution,
+    resolution: null,
+  };
+  const promptWithoutRes = buildPlainPrompt(withoutResolution);
+  assert.ok(!promptWithoutRes.includes("Resolution:"));
+  assert.doesNotMatch(promptWithoutRes, /[#*`>]/);
+});

@@ -54,6 +54,8 @@ pub struct SessionData {
     pub duration_ms: u64,
     pub video_path: String,
     pub thumb_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolution: Option<String>,
     #[serde(default)]
     pub ranges: Vec<FeedbackRange>,
 }
@@ -104,6 +106,20 @@ pub(crate) fn validate_video_extension(ext: Option<&str>) -> Result<&'static str
                 "Unsupported video extension '{other}': only 'mp4' and 'webm' are allowed"
             )),
         },
+    }
+}
+
+pub(crate) fn validate_recording_resolution(
+    resolution: Option<&str>,
+) -> Result<Option<String>, String> {
+    match resolution {
+        None => Ok(None),
+        Some("1080p") => Ok(Some("1080p".to_string())),
+        Some("1440p") => Ok(Some("1440p".to_string())),
+        Some("2160p") => Ok(Some("2160p".to_string())),
+        Some(other) => Err(format!(
+            "Unsupported recording resolution '{other}': only '1080p', '1440p', and '2160p' are allowed"
+        )),
     }
 }
 
@@ -274,8 +290,10 @@ fn finish_recording_in(
     session_id: String,
     duration_ms: u64,
     thumb_base64: Option<String>,
+    resolution: Option<String>,
 ) -> Result<SessionData, String> {
     validate_segment(&session_id)?;
+    let validated_resolution = validate_recording_resolution(resolution.as_deref())?;
     let _cleanup_guard = ActiveCleanupGuard {
         state,
         session_id: session_id.clone(),
@@ -343,6 +361,7 @@ fn finish_recording_in(
         duration_ms,
         video_path: video_path.to_string_lossy().to_string(),
         thumb_path,
+        resolution: validated_resolution,
         ranges: Vec::new(),
     };
 
@@ -585,9 +604,17 @@ pub fn finish_session_recording(
     session_id: String,
     duration_ms: u64,
     thumb_base64: Option<String>,
+    resolution: Option<String>,
 ) -> Result<SessionData, String> {
     let root = sessions_root(&app)?;
-    finish_recording_in(&root, &state, session_id, duration_ms, thumb_base64)
+    finish_recording_in(
+        &root,
+        &state,
+        session_id,
+        duration_ms,
+        thumb_base64,
+        resolution,
+    )
 }
 
 #[tauri::command]
@@ -643,6 +670,7 @@ pub fn open_videos_folder(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub fn save_session(app: AppHandle, session: SessionData) -> Result<(), String> {
+    validate_recording_resolution(session.resolution.as_deref())?;
     let dir = session_dir(&app, &session.id)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     write_json_atomic(&dir.join("session.json"), &session)
@@ -830,6 +858,7 @@ mod tests {
             id.clone(),
             2500,
             Some(thumb_b64),
+            None,
         )
         .expect("finish recording");
         assert_eq!(session.id, id);
@@ -868,7 +897,7 @@ mod tests {
         assert!(dir.is_dir());
         assert!(video_path.is_file());
 
-        let err = finish_recording_in(env.sessions_root(), &state, id.clone(), 1200, None)
+        let err = finish_recording_in(env.sessions_root(), &state, id.clone(), 1200, None, None)
             .expect_err("0-byte recording must be rejected");
         assert!(
             err.contains("0 bytes written"),
@@ -930,8 +959,9 @@ mod tests {
         )
         .expect("start recording");
         append_chunk_bytes(&state, &id, b"video-payload").expect("write chunk");
-        let session = finish_recording_in(env.sessions_root(), &state, id.clone(), 4000, None)
-            .expect("finish recording");
+        let session =
+            finish_recording_in(env.sessions_root(), &state, id.clone(), 4000, None, None)
+                .expect("finish recording");
         let video_path = PathBuf::from(&started.video_path);
         let meta_dir = env.sessions_root().join(&id);
         assert!(video_path.is_file());
@@ -974,6 +1004,7 @@ mod tests {
             duration_ms: 1000,
             video_path: traversal_path.to_string_lossy().to_string(),
             thumb_path: None,
+            resolution: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&malicious_dir.join("session.json"), &tampered_session)
@@ -1014,8 +1045,15 @@ mod tests {
         )
         .expect("start valid");
         append_chunk_bytes(&state, &valid_id, b"frame-data").expect("write valid");
-        finish_recording_in(env.sessions_root(), &state, valid_id.clone(), 3000, None)
-            .expect("finish valid");
+        finish_recording_in(
+            env.sessions_root(),
+            &state,
+            valid_id.clone(),
+            3000,
+            None,
+            None,
+        )
+        .expect("finish valid");
 
         // 2. Currently active recording session (no session.json yet)
         let active_id = "2026-12-24_12-16-00".to_string();
@@ -1095,6 +1133,7 @@ mod tests {
         assert_eq!(session.id, "2026-12-20_09-15-00");
         assert_eq!(session.title, "Legacy Checkout Pass");
         assert_eq!(session.duration_ms, 145_000);
+        assert_eq!(session.resolution, None);
         assert_eq!(session.ranges.len(), 1);
         assert_eq!(session.ranges[0].id, "range-1");
         assert_eq!(session.ranges[0].start_ms, 82_000);
@@ -1105,11 +1144,12 @@ mod tests {
             "Apply Coupon clears the shipping dropdown."
         );
 
-        // Re-serializing omits removed legacy fields cleanly.
+        // Re-serializing omits removed legacy fields and unset optional resolution cleanly.
         let serialized = serde_json::to_string(&session).expect("re-serialize session");
         assert!(!serialized.contains("annotations"));
         assert!(!serialized.contains("pinnedFrames"));
         assert!(!serialized.contains("lastExportDir"));
+        assert!(!serialized.contains("resolution"));
     }
 
     #[test]
@@ -1134,6 +1174,7 @@ mod tests {
             duration_ms: 12_500,
             video_path: legacy_video.to_string_lossy().to_string(),
             thumb_path: Some(thumb_path.to_string_lossy().to_string()),
+            resolution: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&session_dir.join("session.json"), &legacy_session)
@@ -1193,6 +1234,7 @@ mod tests {
             duration_ms: 5_000,
             video_path: fallback_video.to_string_lossy().to_string(),
             thumb_path: None,
+            resolution: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&fallback_dir.join("session.json"), &fallback_session)
@@ -1211,6 +1253,7 @@ mod tests {
             duration_ms: 2_000,
             video_path: finalizing_video.to_string_lossy().to_string(),
             thumb_path: None,
+            resolution: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&finalizing_dir.join("session.json"), &finalizing_session)
@@ -1233,5 +1276,79 @@ mod tests {
             finalizing_video.is_file(),
             "finalizing session in ActiveRecordings must not be migrated"
         );
+    }
+
+    #[test]
+    fn validates_recording_resolutions_strictly() {
+        assert_eq!(validate_recording_resolution(None).expect("none"), None);
+        assert_eq!(
+            validate_recording_resolution(Some("1080p")).expect("1080p"),
+            Some("1080p".to_string())
+        );
+        assert_eq!(
+            validate_recording_resolution(Some("1440p")).expect("1440p"),
+            Some("1440p".to_string())
+        );
+        assert_eq!(
+            validate_recording_resolution(Some("2160p")).expect("2160p"),
+            Some("2160p".to_string())
+        );
+
+        for invalid in ["", "720p", "4K", "1080P", "auto", "../1080p"] {
+            assert!(
+                validate_recording_resolution(Some(invalid)).is_err(),
+                "expected resolution '{invalid}' to be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn finish_session_recording_persists_resolution_and_rejects_invalid() {
+        let env = TempStorageEnv::new("resolution");
+        let state = RecorderState::default();
+        let id = "2026-12-26_15-30-00".to_string();
+        let dt = local_dt(2026, 12, 26, 15, 30, 0);
+
+        start_recording_in(
+            env.sessions_root(),
+            env.videos_dir(),
+            &state,
+            id.clone(),
+            dt,
+            Some("mp4"),
+        )
+        .expect("start recording");
+        append_chunk_bytes(&state, &id, b"video-data").expect("write chunk");
+
+        // Invalid resolution is rejected cleanly without dropping the active recording.
+        let err = finish_recording_in(
+            env.sessions_root(),
+            &state,
+            id.clone(),
+            5000,
+            None,
+            Some("720p".to_string()),
+        )
+        .expect_err("invalid resolution must fail");
+        assert!(err.contains("Unsupported recording resolution"));
+
+        // Valid 1440p resolution persists to session.json.
+        let session = finish_recording_in(
+            env.sessions_root(),
+            &state,
+            id.clone(),
+            5000,
+            None,
+            Some("1440p".to_string()),
+        )
+        .expect("finish recording with 1440p");
+        assert_eq!(session.resolution.as_deref(), Some("1440p"));
+
+        let raw = fs::read_to_string(env.sessions_root().join(&id).join("session.json"))
+            .expect("read persisted session.json");
+        assert!(raw.contains("\"resolution\": \"1440p\""));
+        let persisted: SessionData =
+            serde_json::from_str(&raw).expect("deserialize persisted session");
+        assert_eq!(persisted.resolution.as_deref(), Some("1440p"));
     }
 }
