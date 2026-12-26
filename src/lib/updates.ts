@@ -1,0 +1,345 @@
+export const GITHUB_RELEASES_API_URL =
+  "https://api.github.com/repos/marjhonie-siasol/Triage/releases?per_page=10";
+export const GITHUB_RELEASES_PAGE_URL =
+  "https://github.com/marjhonie-siasol/Triage/releases";
+export const UPDATE_CHECK_INITIAL_DELAY_MS = 2_000;
+export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+export const UPDATE_FOCUS_COOLDOWN_MS = 15 * 60 * 1000;
+export const UPDATE_FETCH_TIMEOUT_MS = 6_000;
+
+const RELEASES_PAGE_URL_TRAILING_SLASH = `${GITHUB_RELEASES_PAGE_URL}/`;
+const RELEASES_TAG_PREFIX = `${GITHUB_RELEASES_PAGE_URL}/tag/`;
+const MAX_RELEASE_TAG_LEN = 64;
+const SAFE_TAG_REGEX = /^[A-Za-z0-9._-]{1,64}$/;
+
+const SEMVER_REGEX =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+const NUMERIC_IDENTIFIER_REGEX = /^\d+$/;
+const VALID_NUMERIC_IDENTIFIER_REGEX = /^(0|[1-9]\d*)$/;
+
+const RECOMMENDED_PRIORITY_TOKENS = new Set([
+  "recommended",
+  "important",
+  "critical",
+  "crucial",
+]);
+
+export type UpdatePriority = "optional" | "recommended";
+
+export interface SemverVersion {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease?: readonly (string | number)[];
+}
+
+export interface GitHubReleaseItem {
+  tag_name?: unknown;
+  name?: unknown;
+  body?: unknown;
+  html_url?: unknown;
+  draft?: unknown;
+  prerelease?: unknown;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  tagName: string;
+  url: string;
+  priority: UpdatePriority;
+  isPrerelease: boolean;
+  title: string;
+}
+
+export type UpdateCheckResult =
+  | { status: "update"; update: UpdateInfo }
+  | { status: "up-to-date" }
+  | { status: "error" };
+
+export function parseSemver(raw: string): SemverVersion | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return null;
+  }
+
+  const normalized =
+    trimmed.startsWith("v") || trimmed.startsWith("V")
+      ? trimmed.slice(1)
+      : trimmed;
+
+  const match = SEMVER_REGEX.exec(normalized);
+  if (!match) {
+    return null;
+  }
+
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+
+  if (
+    !Number.isSafeInteger(major) ||
+    !Number.isSafeInteger(minor) ||
+    !Number.isSafeInteger(patch)
+  ) {
+    return null;
+  }
+
+  const prereleaseRaw = match[4];
+  if (!prereleaseRaw) {
+    return { major, minor, patch };
+  }
+
+  const prerelease: (string | number)[] = [];
+  for (const part of prereleaseRaw.split(".")) {
+    if (NUMERIC_IDENTIFIER_REGEX.test(part)) {
+      if (!VALID_NUMERIC_IDENTIFIER_REGEX.test(part)) {
+        return null;
+      }
+      const num = Number(part);
+      if (!Number.isSafeInteger(num)) {
+        return null;
+      }
+      prerelease.push(num);
+    } else {
+      prerelease.push(part);
+    }
+  }
+
+  return { major, minor, patch, prerelease };
+}
+
+export function compareSemver(a: SemverVersion, b: SemverVersion): number {
+  if (a.major !== b.major) return a.major < b.major ? -1 : 1;
+  if (a.minor !== b.minor) return a.minor < b.minor ? -1 : 1;
+  if (a.patch !== b.patch) return a.patch < b.patch ? -1 : 1;
+
+  const aPre = a.prerelease ?? [];
+  const bPre = b.prerelease ?? [];
+
+  if (aPre.length === 0 && bPre.length === 0) return 0;
+  if (aPre.length === 0) return 1;
+  if (bPre.length === 0) return -1;
+
+  const sharedLen = Math.min(aPre.length, bPre.length);
+  for (let i = 0; i < sharedLen; i += 1) {
+    const aId = aPre[i];
+    const bId = bPre[i];
+    if (aId === bId) continue;
+
+    const aIsNum = typeof aId === "number";
+    const bIsNum = typeof bId === "number";
+
+    if (aIsNum && bIsNum) {
+      return aId < bId ? -1 : 1;
+    }
+    if (aIsNum !== bIsNum) {
+      return aIsNum ? -1 : 1;
+    }
+    return aId < bId ? -1 : 1;
+  }
+
+  if (aPre.length !== bPre.length) {
+    return aPre.length < bPre.length ? -1 : 1;
+  }
+  return 0;
+}
+
+function formatSemver(version: SemverVersion): string {
+  const base = `${version.major}.${version.minor}.${version.patch}`;
+  if (version.prerelease && version.prerelease.length > 0) {
+    return `${base}-${version.prerelease.join(".")}`;
+  }
+  return base;
+}
+
+export function parseUpdatePriority(
+  body: string | null | undefined
+): UpdatePriority {
+  if (typeof body !== "string" || body.trim().length === 0) {
+    return "optional";
+  }
+
+  for (const rawLine of body.split(/\r?\n/)) {
+    const cleaned = rawLine
+      .trim()
+      .replace(/^(?:>\s*)+/, "")
+      .replace(/^[-*+•]\s+/, "")
+      .replace(/[*_`]/g, "")
+      .trim();
+
+    const match = /^update\s+(?:type|priority)\s*:\s*([a-z]+)/i.exec(cleaned);
+    if (!match) {
+      continue;
+    }
+
+    const token = match[1].toLowerCase();
+    if (RECOMMENDED_PRIORITY_TOKENS.has(token)) {
+      return "recommended";
+    }
+    if (token === "optional") {
+      return "optional";
+    }
+  }
+
+  return "optional";
+}
+
+export function sanitizeReleaseUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== "string") {
+    return GITHUB_RELEASES_PAGE_URL;
+  }
+
+  if (
+    rawUrl === GITHUB_RELEASES_PAGE_URL ||
+    rawUrl === RELEASES_PAGE_URL_TRAILING_SLASH
+  ) {
+    return GITHUB_RELEASES_PAGE_URL;
+  }
+
+  if (rawUrl.startsWith(RELEASES_TAG_PREFIX)) {
+    const tag = rawUrl.slice(RELEASES_TAG_PREFIX.length);
+    if (
+      tag.length >= 1 &&
+      tag.length <= MAX_RELEASE_TAG_LEN &&
+      tag !== "." &&
+      !tag.includes("..") &&
+      SAFE_TAG_REGEX.test(tag)
+    ) {
+      return `${RELEASES_TAG_PREFIX}${tag}`;
+    }
+  }
+
+  return GITHUB_RELEASES_PAGE_URL;
+}
+
+export function resolveLatestUpdate(
+  currentVersion: string,
+  releases: unknown
+): UpdateInfo | null {
+  const current = parseSemver(currentVersion);
+  if (!current || !Array.isArray(releases)) {
+    return null;
+  }
+
+  let best: { semver: SemverVersion; info: UpdateInfo } | null = null;
+
+  for (const entry of releases) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      continue;
+    }
+
+    const item = entry as GitHubReleaseItem;
+    if (item.draft === true) {
+      continue;
+    }
+
+    if (typeof item.tag_name !== "string") {
+      continue;
+    }
+
+    const tagName = item.tag_name.trim();
+    const parsed = parseSemver(tagName);
+    if (!parsed) {
+      continue;
+    }
+
+    if (compareSemver(parsed, current) <= 0) {
+      continue;
+    }
+
+    if (best && compareSemver(parsed, best.semver) <= 0) {
+      continue;
+    }
+
+    const title =
+      typeof item.name === "string" && item.name.trim().length > 0
+        ? item.name.trim()
+        : tagName;
+
+    best = {
+      semver: parsed,
+      info: {
+        currentVersion: formatSemver(current),
+        latestVersion: formatSemver(parsed),
+        tagName,
+        url: sanitizeReleaseUrl(item.html_url),
+        priority: parseUpdatePriority(
+          typeof item.body === "string" ? item.body : null
+        ),
+        isPrerelease: Boolean(item.prerelease),
+        title,
+      },
+    };
+  }
+
+  return best ? best.info : null;
+}
+
+export async function checkForUpdateResult(
+  currentVersion: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = UPDATE_FETCH_TIMEOUT_MS
+): Promise<UpdateCheckResult> {
+  if (!parseSemver(currentVersion)) {
+    return { status: "error" };
+  }
+
+  const effectiveTimeoutMs =
+    Number.isFinite(timeoutMs) && timeoutMs > 0
+      ? timeoutMs
+      : UPDATE_FETCH_TIMEOUT_MS;
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => {
+    controller.abort();
+  }, effectiveTimeoutMs);
+
+  try {
+    const response = await fetchImpl(GITHUB_RELEASES_API_URL, {
+      method: "GET",
+      headers: {
+        Accept: "application/vnd.github+json",
+      },
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
+
+    if (!response || !response.ok) {
+      return { status: "error" };
+    }
+
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) {
+      return { status: "error" };
+    }
+
+    const update = resolveLatestUpdate(currentVersion, payload);
+    if (update) {
+      return { status: "update", update };
+    }
+    return { status: "up-to-date" };
+  } catch {
+    return { status: "error" };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+export async function checkForUpdate(
+  currentVersion: string,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = UPDATE_FETCH_TIMEOUT_MS
+): Promise<UpdateInfo | null> {
+  const result = await checkForUpdateResult(
+    currentVersion,
+    fetchImpl,
+    timeoutMs
+  );
+  return result.status === "update" ? result.update : null;
+}
