@@ -17,6 +17,8 @@ export const TRIAGE_ICON_NAMES = [
   "skip-forward",
   "stop",
   "trash",
+  "volume",
+  "volume-mute",
   "x",
 ] as const;
 

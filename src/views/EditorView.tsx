@@ -18,6 +18,36 @@ interface EditorViewProps {
 
 const TAGS: FeedbackTag[] = ["Bug", "UI", "Behavior"];
 const SPEEDS = [1, 1.5, 2];
+const AUDIO_PREFS_KEY = "triage.editor.audio";
+
+interface AudioPrefs {
+  volume: number;
+  muted: boolean;
+}
+
+function readAudioPrefs(): AudioPrefs {
+  try {
+    const raw = window.localStorage.getItem(AUDIO_PREFS_KEY);
+    if (!raw) return { volume: 1, muted: false };
+    const parsed = JSON.parse(raw) as Partial<AudioPrefs>;
+    const volume =
+      typeof parsed.volume === "number" && Number.isFinite(parsed.volume)
+        ? clamp(parsed.volume, 0, 1)
+        : 1;
+    const muted = typeof parsed.muted === "boolean" ? parsed.muted : false;
+    return { volume, muted };
+  } catch {
+    return { volume: 1, muted: false };
+  }
+}
+
+function writeAudioPrefs(prefs: AudioPrefs): void {
+  try {
+    window.localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota / privacy mode failures
+  }
+}
 
 export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProps) {
   const [draft, setDraft] = useState<SessionData>(session);
@@ -29,6 +59,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   const [isPlaying, setIsPlaying] = useState(false);
   const [loopRange, setLoopRange] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(0);
+  const [initialAudio] = useState<AudioPrefs>(() => readAudioPrefs());
+  const [volume, setVolume] = useState<number>(initialAudio.volume);
+  const [muted, setMuted] = useState<boolean>(initialAudio.muted);
   const [pendingStartMs, setPendingStartMs] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
   const [showPromptModal, setShowPromptModal] = useState(false);
@@ -36,6 +69,11 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const lastNonZeroVolumeRef = useRef<number>(initialAudio.volume > 0 ? initialAudio.volume : 1);
+
+  const effectiveVolume = muted ? 0 : volume;
+  const isEffectivelyMuted = muted || volume <= 0;
+  const volumePct = Math.round(effectiveVolume * 100);
 
   const videoUrl = useMemo(() => convertFileSrc(draft.videoPath), [draft.videoPath]);
   const selectedRange = draft.ranges.find((r) => r.id === selectedRangeId) ?? null;
@@ -63,6 +101,39 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (v) {
+      v.volume = clamp(volume, 0, 1);
+      v.muted = muted || volume <= 0;
+    }
+    writeAudioPrefs({ volume, muted });
+  }, [volume, muted, draft.videoPath]);
+
+  const toggleMute = () => {
+    if (isEffectivelyMuted) {
+      const restored = lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 1;
+      setVolume(restored);
+      setMuted(false);
+    } else {
+      if (volume > 0) {
+        lastNonZeroVolumeRef.current = volume;
+      }
+      setMuted(true);
+    }
+  };
+
+  const handleVolumeChange = (nextVolume: number) => {
+    const clamped = clamp(nextVolume, 0, 1);
+    setVolume(clamped);
+    if (clamped > 0) {
+      lastNonZeroVolumeRef.current = clamped;
+      setMuted(false);
+    } else {
+      setMuted(true);
+    }
+  };
 
   const seekTo = (ms: number) => {
     const clamped = clamp(ms, 0, durationMs);
@@ -160,6 +231,9 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
   const handleLoadedMetadata = () => {
     const v = videoRef.current;
     if (!v) return;
+    v.volume = clamp(volume, 0, 1);
+    v.muted = muted || volume <= 0;
+    v.playbackRate = SPEEDS[speedIdx];
     // shortcut: MediaRecorder .webm omits Matroska duration header; seek once to populate index, upgrade to Rust WebM Cues remux if >1hr recordings ever lag
     if (Number.isFinite(v.duration) && v.duration > 0) {
       setDurationMs(Math.round(v.duration * 1000));
@@ -344,6 +418,43 @@ export function EditorView({ session, onBack, onSessionUpdated }: EditorViewProp
               >
                 <TriageIcon name="repeat" size={13} />
               </button>
+
+              <span className="mx-1 h-4 w-px bg-white/[0.086]" aria-hidden="true" />
+
+              {/* Playback volume & mute control */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleMute}
+                  title={isEffectivelyMuted ? "Unmute audio" : "Mute audio"}
+                  aria-label={isEffectivelyMuted ? "Unmute audio" : "Mute audio"}
+                  aria-pressed={isEffectivelyMuted}
+                  className={`h-7 w-7 rounded-[4px] flex items-center justify-center transition-colors cursor-pointer hover:bg-white/[0.078] ${
+                    isEffectivelyMuted
+                      ? "text-[#737373] hover:text-[#FAFAFA]"
+                      : "text-[#A1A1A1] hover:text-[#FAFAFA]"
+                  }`}
+                >
+                  <TriageIcon name={isEffectivelyMuted ? "volume-mute" : "volume"} size={14} />
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.01}
+                  value={effectiveVolume}
+                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                  aria-label="Playback volume"
+                  title={`Volume ${volumePct}%`}
+                  style={{
+                    background: `linear-gradient(to right, #e5e5e5 0%, #e5e5e5 ${volumePct}%, #262626 ${volumePct}%, #262626 100%)`,
+                  }}
+                  className="volume-slider w-20 cursor-pointer"
+                />
+                <span className="w-8 text-right font-mono text-[11px] tabular-nums text-[#A1A1A1]">
+                  {volumePct}%
+                </span>
+              </div>
             </div>
 
             {/* Pin Start / Pin End Controls */}
