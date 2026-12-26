@@ -75,9 +75,15 @@ fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+pub(crate) const VIDEOS_APP_DIR: &str = if cfg!(debug_assertions) {
+    "Triage-Dev"
+} else {
+    "Triage"
+};
+
 pub(crate) fn videos_sessions_dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = match app.path().video_dir() {
-        Ok(base) => base.join("Triage").join("Sessions"),
+        Ok(base) => base.join(VIDEOS_APP_DIR).join("Sessions"),
         Err(_) => app
             .path()
             .app_data_dir()
@@ -707,6 +713,15 @@ mod tests {
             .with_ymd_and_hms(year, month, day, hour, min, sec)
             .single()
             .expect("valid local datetime")
+    }
+
+    #[test]
+    fn videos_app_dir_uses_dev_sandbox_in_debug_builds() {
+        if cfg!(debug_assertions) {
+            assert_eq!(VIDEOS_APP_DIR, "Triage-Dev");
+        } else {
+            assert_eq!(VIDEOS_APP_DIR, "Triage");
+        }
     }
 
     #[test]
