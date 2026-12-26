@@ -1,3 +1,5 @@
+import type { RecordingResolution } from "../lib/settings.ts";
+
 export type FeedbackTag = "Bug" | "UI" | "Behavior";
 
 export interface FeedbackRange {
@@ -15,5 +17,6 @@ export interface SessionData {
   durationMs: number;
   videoPath: string;
   thumbPath?: string | null;
+  resolution?: RecordingResolution | null;
   ranges: FeedbackRange[];
 }

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { SessionData } from "../types/session";
+import type { SessionData } from "../types/session.ts";
+import { getResolutionSpec, type RecordingResolution } from "./settings.ts";
 
 interface StartedRecording {
   id: string;
@@ -8,6 +9,8 @@ interface StartedRecording {
 }
 
 export interface RecordingHandlers {
+  /** Target recording resolution preset (defaults to "1080p"). */
+  resolution?: RecordingResolution;
   /** Called immediately once MediaRecorder starts, before overlays finish initializing. */
   onStarted?: (recorder: ActiveRecorder) => void;
   /** Called whenever live bytes written to disk changes (starting at 0). */
@@ -81,9 +84,34 @@ export function pickRecordingFormat(
   return { mimeType: "", extension: "webm" };
 }
 
-function buildRecorderOptions(mimeType: string, hasAudio: boolean): MediaRecorderOptions {
+export function buildDisplayMediaOptions(
+  resolution: RecordingResolution = "1080p"
+): DisplayMediaStreamOptions {
+  const { width, height } = getResolutionSpec(resolution);
+  // Capture display video plus optional system/computer audio only — never microphone input.
+  return {
+    video: {
+      width: { ideal: width },
+      height: { ideal: height },
+      frameRate: { ideal: 30, max: 30 },
+    },
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+    systemAudio: "include",
+  } as DisplayMediaStreamOptions;
+}
+
+function buildRecorderOptions(
+  mimeType: string,
+  hasAudio: boolean,
+  resolution: RecordingResolution = "1080p"
+): MediaRecorderOptions {
+  const { videoBitsPerSecond } = getResolutionSpec(resolution);
   const options: MediaRecorderOptions = {
-    videoBitsPerSecond: 3_000_000,
+    videoBitsPerSecond,
   };
   if (mimeType) {
     options.mimeType = mimeType;
@@ -98,7 +126,8 @@ export function createMediaRecorder(
   stream: MediaStream,
   hasAudio: boolean,
   isTypeSupported: (mimeType: string) => boolean = defaultIsTypeSupported,
-  MediaRecorderCtor: typeof MediaRecorder = MediaRecorder
+  MediaRecorderCtor: typeof MediaRecorder = MediaRecorder,
+  resolution: RecordingResolution = "1080p"
 ): { recorder: MediaRecorder; format: RecordingFormat } {
   const failedMimeTypes = new Set<string>();
 
@@ -113,7 +142,7 @@ export function createMediaRecorder(
     try {
       const recorder = new MediaRecorderCtor(
         stream,
-        buildRecorderOptions(format.mimeType, hasAudio)
+        buildRecorderOptions(format.mimeType, hasAudio, resolution)
       );
       return { recorder, format };
     } catch {
@@ -122,7 +151,10 @@ export function createMediaRecorder(
   }
 
   try {
-    const recorder = new MediaRecorderCtor(stream, buildRecorderOptions("", hasAudio));
+    const recorder = new MediaRecorderCtor(
+      stream,
+      buildRecorderOptions("", hasAudio, resolution)
+    );
     return { recorder, format: { mimeType: "", extension: "webm" } };
   } catch {
     const recorder = new MediaRecorderCtor(stream);
@@ -188,16 +220,8 @@ async function captureThumbnail(stream: MediaStream): Promise<string | null> {
 }
 
 export async function beginScreenRecording(handlers: RecordingHandlers): Promise<ActiveRecorder> {
-  // Capture display video plus optional system/computer audio only — never microphone input.
-  const displayOptions = {
-    video: { frameRate: { ideal: 30, max: 30 } },
-    audio: {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    },
-    systemAudio: "include",
-  } as DisplayMediaStreamOptions;
+  const resolution = getResolutionSpec(handlers.resolution).label;
+  const displayOptions = buildDisplayMediaOptions(resolution);
   const stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
   const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
 
@@ -205,7 +229,13 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
   let format: RecordingFormat;
   let recorder: MediaRecorder;
   try {
-    ({ recorder, format } = createMediaRecorder(stream, hasAudio));
+    ({ recorder, format } = createMediaRecorder(
+      stream,
+      hasAudio,
+      defaultIsTypeSupported,
+      MediaRecorder,
+      resolution
+    ));
   } catch (err) {
     stopTracks();
     throw err;
@@ -313,6 +343,7 @@ export async function beginScreenRecording(handlers: RecordingHandlers): Promise
         sessionId: started.id,
         durationMs,
         thumbBase64,
+        resolution,
       });
     })()
       .then(

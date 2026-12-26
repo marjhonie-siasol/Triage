@@ -4,6 +4,11 @@ import { listen } from "@tauri-apps/api/event";
 import { TriageIcon } from "../components/TriageIcon";
 import { formatBytes, formatTime } from "../lib/format";
 import type { RecordingStatus } from "../lib/capture";
+import {
+  applySettingsToDocument,
+  listenSettingsChanged,
+  loadSettings,
+} from "../lib/settings";
 
 export function RecordingPill() {
   const [elapsedMs, setElapsedMs] = useState(0);
@@ -11,6 +16,16 @@ export function RecordingPill() {
   const [stopping, setStopping] = useState(false);
   const activeRef = useRef(false);
   const stoppingRef = useRef(false);
+
+  useEffect(() => {
+    applySettingsToDocument(loadSettings());
+    const unlistenSettingsPromise = listenSettingsChanged((next) => {
+      applySettingsToDocument(next);
+    });
+    return () => {
+      void unlistenSettingsPromise.then((fn) => fn());
+    };
+  }, []);
 
   useEffect(() => {
     // Local clock keeps ticking smoothly while recording; status events keep it in sync

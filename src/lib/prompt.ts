@@ -9,13 +9,16 @@ export function sortFeedbackRanges(ranges: readonly FeedbackRange[]): FeedbackRa
 }
 
 export function buildPlainPrompt(session: SessionData): string {
-  const header = [
+  const headerLines = [
     `Triage QA Feedback — ${session.title}`,
     `Recording: ${session.videoPath}`,
     `Duration: ${formatTime(session.durationMs)}`,
-    "",
-    PROMPT_AI_INSTRUCTION,
-  ].join("\n");
+  ];
+  if (session.resolution) {
+    headerLines.push(`Resolution: ${session.resolution}`);
+  }
+  headerLines.push("", PROMPT_AI_INSTRUCTION);
+  const header = headerLines.join("\n");
 
   const sortedRanges = sortFeedbackRanges(session.ranges);
   if (sortedRanges.length === 0) {

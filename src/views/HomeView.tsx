@@ -2,16 +2,19 @@ import { useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
+import type { RecordingResolution } from "../lib/settings";
 import { formatTime } from "../lib/format";
 import pkg from "../../package.json";
 
 interface HomeViewProps {
   sessions: SessionData[];
+  recordingResolution: RecordingResolution;
   isStarting: boolean;
   error: string | null;
   onStartRecording: () => void;
   onOpenSession: (session: SessionData) => void;
   onDeleteSession: (id: string) => void;
+  onOpenSettings: () => void;
 }
 
 function formatDate(iso: string): string {
@@ -27,11 +30,13 @@ function formatDate(iso: string): string {
 
 export function HomeView({
   sessions,
+  recordingResolution,
   isStarting,
   error,
   onStartRecording,
   onOpenSession,
   onDeleteSession,
+  onOpenSettings,
 }: HomeViewProps) {
   const [folderError, setFolderError] = useState<string | null>(null);
   const totalNotes = sessions.reduce((sum, s) => sum + s.ranges.length, 0);
@@ -61,6 +66,17 @@ export function HomeView({
         <div className="flex items-center gap-2">
           <button
             type="button"
+            onClick={onOpenSettings}
+            title="Settings"
+            aria-label="Settings"
+            className="btn-secondary h-8 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="settings" size={14} className="text-[#A1A1A1]" />
+            <span>Settings</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleOpenVideosFolder()}
             title="Open Videos\Triage\Sessions folder"
             className="btn-secondary h-8 px-3 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
@@ -87,7 +103,12 @@ export function HomeView({
         className="grid grid-cols-2 sm:grid-cols-4 bg-[#101010] border-b border-white/[0.086] shrink-0"
       >
         <div className="px-5 py-3 border-b sm:border-b-0 border-r border-white/[0.086]">
-          <div className="text-[11px] font-mono text-[#737373] mb-1">Capture</div>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <span className="text-[11px] font-mono text-[#737373]">Capture</span>
+            <span className="text-[11px] font-mono tabular-nums text-[#A1A1A1]">
+              {recordingResolution}
+            </span>
+          </div>
           <div className="flex items-center gap-1.5 text-[13px] font-medium text-[#FAFAFA]">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -279,6 +300,11 @@ export function HomeView({
                             <TriageIcon name="message" size={12} className="text-[#737373]" />
                             {session.ranges.length}
                           </span>
+                          {session.resolution && (
+                            <span className="font-mono tabular-nums text-[#737373]">
+                              {session.resolution}
+                            </span>
+                          )}
                         </div>
                       </div>
 

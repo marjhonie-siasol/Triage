@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createMediaRecorder, pickRecordingFormat } from "./capture.ts";
+import {
+  buildDisplayMediaOptions,
+  createMediaRecorder,
+  pickRecordingFormat,
+} from "./capture.ts";
+import type { RecordingResolution } from "./settings.ts";
 
 test("pickRecordingFormat (video-only) prefers MP4 codecs in priority order", () => {
   const fullSupport = pickRecordingFormat(false, () => true);
@@ -148,7 +153,7 @@ test("createMediaRecorder passes audioBitsPerSecond when hasAudio is true and fa
     ]
   );
   for (const attempt of attempts) {
-    assert.equal(attempt?.videoBitsPerSecond, 3_000_000);
+    assert.equal(attempt?.videoBitsPerSecond, 4_000_000);
     assert.equal(attempt?.audioBitsPerSecond, 128_000);
   }
 });
@@ -177,6 +182,72 @@ test("createMediaRecorder omits audioBitsPerSecond when hasAudio is false", () =
     extension: "mp4",
   });
   assert.equal(attempts.length, 1);
-  assert.equal(attempts[0]?.videoBitsPerSecond, 3_000_000);
+  assert.equal(attempts[0]?.videoBitsPerSecond, 4_000_000);
   assert.equal(attempts[0]?.audioBitsPerSecond, undefined);
+});
+
+test("buildDisplayMediaOptions maps resolution presets and preserves system-audio-only constraints", () => {
+  const cases: Array<{ res: RecordingResolution; width: number; height: number }> = [
+    { res: "1080p", width: 1920, height: 1080 },
+    { res: "1440p", width: 2560, height: 1440 },
+    { res: "2160p", width: 3840, height: 2160 },
+  ];
+
+  for (const { res, width, height } of cases) {
+    const opts = buildDisplayMediaOptions(res) as DisplayMediaStreamOptions & {
+      systemAudio?: string;
+    };
+    assert.deepEqual(opts.video, {
+      width: { ideal: width },
+      height: { ideal: height },
+      frameRate: { ideal: 30, max: 30 },
+    });
+    assert.deepEqual(opts.audio, {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    });
+    assert.equal(opts.systemAudio, "include");
+  }
+
+  // Default falls back to 1080p.
+  const defaultOpts = buildDisplayMediaOptions();
+  assert.deepEqual(defaultOpts.video, {
+    width: { ideal: 1920 },
+    height: { ideal: 1080 },
+    frameRate: { ideal: 30, max: 30 },
+  });
+});
+
+test("createMediaRecorder maps resolution presets to expected videoBitsPerSecond", () => {
+  const expectedBitrates: Record<RecordingResolution, number> = {
+    "1080p": 4_000_000,
+    "1440p": 7_000_000,
+    "2160p": 12_000_000,
+  };
+
+  for (const [res, expectedBps] of Object.entries(expectedBitrates) as Array<
+    [RecordingResolution, number]
+  >) {
+    const attempts: Array<MediaRecorderOptions | undefined> = [];
+
+    class FakeMediaRecorder {
+      mimeType: string;
+      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+        attempts.push(options);
+        this.mimeType = options?.mimeType ?? "video/mp4";
+      }
+    }
+
+    createMediaRecorder(
+      {} as MediaStream,
+      false,
+      () => true,
+      FakeMediaRecorder as unknown as typeof MediaRecorder,
+      res
+    );
+
+    assert.equal(attempts.length, 1);
+    assert.equal(attempts[0]?.videoBitsPerSecond, expectedBps);
+  }
 });
