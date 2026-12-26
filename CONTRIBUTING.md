@@ -42,6 +42,19 @@ npm ci
 npm run tauri dev
 ```
 
+### Side-by-Side `Triage (Dev)` Dogfooding
+
+You can run development builds alongside an installed production `Triage` app without touching production sessions or app data:
+
+- **`npm run tauri dev`** automatically injects `--config src-tauri/tauri.dev.conf.json` via `scripts/tauri-cli.mjs` (unless `-c` / `--config` is passed explicitly), launching **`Triage (Dev)`** with bundle identifier `com.triage.desktop.dev` and asset scope `$VIDEO/Triage-Dev/Sessions/**`.
+- **Debug storage isolation:** `src-tauri/src/storage.rs` routes debug builds (`cfg!(debug_assertions)`) to `Videos\Triage-Dev\Sessions\`, keeping production recordings in `Videos\Triage\Sessions\` untouched.
+- **Production builds unchanged:** `npm run tauri build` runs with the standard production `src-tauri/tauri.conf.json` (`Triage`, `com.triage.desktop`, `Videos\Triage\Sessions\`).
+
+### Capture & Editor Conventions
+
+- **System audio only (no microphone):** Screen capture requests optional system/computer audio via `getDisplayMedia` (`systemAudio: "include"` when **"Share system audio"** is checked in the picker) and must never call `getUserMedia` or access the microphone.
+- **Editor playback & timeline:** `EditorView` includes a persisted mute/volume control (`0%`–`100%`) beside speed/loop controls, and `Timeline` renders pinned `[start, end]` ranges inline on the slim horizontal scrub rail with draggable start/end edge ticks and compact `#1` / `#2` chips.
+
 ## Verification Checklist
 
 Run these checks locally before opening or updating a pull request:

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { formatBytes } from "./format.ts";
+import {
+  formatBytes,
+  formatSystemAudioLabel,
+  formatSystemAudioState,
+} from "./format.ts";
 
 test("formatBytes formats bytes, KB, MB, and GB cleanly", () => {
   assert.equal(formatBytes(0), "0 B");
@@ -18,4 +22,14 @@ test("formatBytes handles negative, NaN, and non-finite inputs defensively", () 
   assert.equal(formatBytes(Number.NaN), "0 B");
   assert.equal(formatBytes(Number.POSITIVE_INFINITY), "0 B");
   assert.equal(formatBytes(Number.NEGATIVE_INFINITY), "0 B");
+});
+
+test("formatSystemAudioState formats uppercase ON and OFF", () => {
+  assert.equal(formatSystemAudioState(true), "ON");
+  assert.equal(formatSystemAudioState(false), "OFF");
+});
+
+test("formatSystemAudioLabel formats uppercase System audio ON and OFF", () => {
+  assert.equal(formatSystemAudioLabel(true), "System audio ON");
+  assert.equal(formatSystemAudioLabel(false), "System audio OFF");
 });

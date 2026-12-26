@@ -30,9 +30,11 @@ export function Timeline({
 }: TimelineProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const [hoveredRangeId, setHoveredRangeId] = useState<string | null>(null);
 
   const safeDuration = Math.max(1000, durationMs);
-  const toPct = (ms: number) => `${clamp((ms / safeDuration) * 100, 0, 100)}%`;
+  const toPctNum = (ms: number) => clamp((ms / safeDuration) * 100, 0, 100);
+  const toPct = (ms: number) => `${toPctNum(ms)}%`;
 
   const clientXToMs = (clientX: number) => {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -42,7 +44,7 @@ export function Timeline({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).dataset.noScrub === "true") return;
+    if ((e.target as HTMLElement).closest('[data-no-scrub="true"]')) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     setDrag({ type: "scrub" });
     onSeek(clientXToMs(e.clientX));
@@ -68,16 +70,18 @@ export function Timeline({
     setDrag(null);
   };
 
-  // Build 6–8 evenly spaced ruler ticks
+  // Build evenly spaced ruler ticks
   const tickCount = 6;
   const ticks = Array.from({ length: tickCount + 1 }, (_, i) =>
     Math.round((safeDuration * i) / tickCount)
   );
 
+  const pendingPct = pendingStartMs !== null ? toPctNum(pendingStartMs) : null;
+
   return (
-    <div className="select-none bg-[#101010] border-t border-white/[0.086] px-4 pt-2.5 pb-3.5">
+    <div className="select-none bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] px-5 pt-2.5 pb-3">
       {/* Time ruler */}
-      <div className="relative h-4 mb-1.5 text-[11px] font-mono tabular-nums text-[#737373]">
+      <div className="relative h-4 mb-1 text-[0.7rem] tabular-nums text-[var(--text-muted)]">
         {ticks.map((ms, idx) => (
           <span
             key={idx}
@@ -89,64 +93,85 @@ export function Timeline({
         ))}
       </div>
 
-      {/* Main interactive track */}
+      {/* Interactive scrub area centered around the slim horizontal rail */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        className="relative h-[74px] rounded-[6px] bg-[#171717] border border-white/[0.086] cursor-pointer overflow-visible"
+        onPointerCancel={handlePointerUp}
+        className="relative h-14 cursor-pointer overflow-visible"
       >
-        {/* Subtle horizontal lane divider */}
-        <div className="absolute inset-x-0 top-1/2 h-px bg-white/[0.086] pointer-events-none" />
-
-        {/* Active played progress rail */}
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 bg-[#262626] pointer-events-none">
+        {/* Base horizontal timeline rail and played progress fill */}
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 rounded-[0.25rem] bg-[var(--rail-track)] overflow-hidden pointer-events-none">
           <div
-            className="h-full bg-white/[0.24]"
+            className="h-full bg-[var(--rail-played)]"
             style={{ width: toPct(currentTimeMs) }}
           />
         </div>
 
-        {/* Pending start pin indicator when user pressed Pin Start (I) */}
-        {pendingStartMs !== null && (
-          <div
-            className="absolute top-1 bottom-1 w-0.5 bg-[#F59E0B] pointer-events-none z-20"
-            style={{ left: toPct(pendingStartMs) }}
-          >
-            <span className="absolute -top-5 left-1 px-1.5 py-0.5 rounded-[4px] bg-[#F59E0B] text-[#0A0A0A] text-[10px] font-mono font-semibold whitespace-nowrap">
-              In {formatTime(pendingStartMs)}
-            </span>
-          </div>
-        )}
-
-        {/* Saved [start, end] feedback ranges */}
+        {/* Inline pinned [start, end] range segments directly on the horizontal rail */}
         {ranges.map((range, idx) => {
-          const leftPct = (range.startMs / safeDuration) * 100;
-          const widthPct = Math.max(((range.endMs - range.startMs) / safeDuration) * 100, 1.2);
+          const leftPct = toPctNum(range.startMs);
+          const rawWidthPct = ((range.endMs - range.startMs) / safeDuration) * 100;
+          const widthPct = clamp(Math.max(rawWidthPct, 0.8), 0, 100 - leftPct);
+          const endPct = clamp(leftPct + widthPct, 0, 100);
+          const chipPct = clamp(leftPct + widthPct / 2, 1.5, 98.5);
           const isSelected = range.id === selectedRangeId;
+          const isHovered = range.id === hoveredRangeId;
+          const isResizing =
+            drag !== null &&
+            (drag.type === "resize-start" || drag.type === "resize-end") &&
+            drag.rangeId === range.id;
+          const isActive = isSelected || isResizing;
 
           return (
-            <div
-              key={range.id}
-              data-no-scrub="true"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectRange(range.id);
-                onSeek(range.startMs);
-              }}
-              style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-              className={`absolute top-2.5 bottom-2.5 rounded-[5px] transition-colors z-10 flex items-center justify-center ${
-                isSelected
-                  ? "bg-white/[0.16] border border-[#E5E5E5] text-[#FAFAFA]"
-                  : "bg-[#262626]/90 hover:bg-white/[0.11] border border-white/[0.149] text-[#D4D4D4]"
-              }`}
-            >
-              <span className="text-[11px] font-mono font-medium truncate px-2 pointer-events-none">
-                #{idx + 1}
-              </span>
+            <div key={range.id}>
+              {/* Compact label chip seated cleanly above the segment */}
+              <button
+                type="button"
+                data-no-scrub="true"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectRange(range.id);
+                  onSeek(range.startMs);
+                }}
+                onMouseEnter={() => setHoveredRangeId(range.id)}
+                onMouseLeave={() =>
+                  setHoveredRangeId((prev) => (prev === range.id ? null : prev))
+                }
+                title={`Feedback ${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
+                aria-label={`Feedback ${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
+                style={{ left: `${chipPct}%` }}
+                className={`absolute top-0.5 -translate-x-1/2 h-[1.125rem] px-1.5 rounded-[0.25rem] border text-[0.6875rem] leading-none tabular-nums inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
+                  isActive
+                    ? "z-25 bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)] font-medium"
+                    : isHovered
+                      ? "z-20 bg-[var(--bg-hover)] border-[var(--border-strong)] text-[var(--text-primary)] font-medium"
+                      : "z-15 bg-[var(--bg-raised)] border-[var(--border-seam)] text-[var(--text-secondary)] font-medium"
+                }`}
+              >
+                {idx + 1}
+              </button>
 
-              {/* Left resize handle */}
+              {/* Inline segment highlight directly on the horizontal rail */}
+              <div
+                onPointerDown={() => onSelectRange(range.id)}
+                onMouseEnter={() => setHoveredRangeId(range.id)}
+                onMouseLeave={() =>
+                  setHoveredRangeId((prev) => (prev === range.id ? null : prev))
+                }
+                style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                className={`absolute top-1/2 -translate-y-1/2 h-2 rounded-[0.125rem] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  isActive
+                    ? "z-20 bg-[var(--rail-segment-active)]"
+                    : isHovered
+                      ? "z-15 bg-[var(--rail-segment-hover)]"
+                      : "z-10 bg-[var(--rail-segment)]"
+                }`}
+              />
+
+              {/* Start resize handle tick inside generous hit zone */}
               <div
                 data-no-scrub="true"
                 onPointerDown={(e) => {
@@ -155,15 +180,28 @@ export function Timeline({
                   onSelectRange(range.id);
                   setDrag({ type: "resize-start", rangeId: range.id, endMs: range.endMs });
                 }}
+                onMouseEnter={() => setHoveredRangeId(range.id)}
+                onMouseLeave={() =>
+                  setHoveredRangeId((prev) => (prev === range.id ? null : prev))
+                }
                 title="Drag to adjust start time"
-                className={`absolute -left-1 top-1 bottom-1 w-1.5 rounded-[2px] cursor-ew-resize transition-opacity ${
-                  isSelected
-                    ? "bg-[#E5E5E5] opacity-95 hover:opacity-100"
-                    : "bg-[#A1A1A1] opacity-70 hover:opacity-100"
+                style={{ left: `${leftPct}%` }}
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-6 flex items-center justify-center cursor-ew-resize ${
+                  isActive ? "z-25" : "z-20"
                 }`}
-              />
+              >
+                <span
+                  className={`w-1 h-4 rounded-[0.125rem] shadow-[0_0_0_1px_var(--rail-handle-ring)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isActive
+                      ? "bg-[var(--rail-handle-active)]"
+                      : isHovered
+                        ? "bg-[var(--rail-handle-hover)]"
+                        : "bg-[var(--rail-handle)]"
+                  }`}
+                />
+              </div>
 
-              {/* Right resize handle */}
+              {/* End resize handle tick inside generous hit zone */}
               <div
                 data-no-scrub="true"
                 onPointerDown={(e) => {
@@ -172,23 +210,52 @@ export function Timeline({
                   onSelectRange(range.id);
                   setDrag({ type: "resize-end", rangeId: range.id, startMs: range.startMs });
                 }}
+                onMouseEnter={() => setHoveredRangeId(range.id)}
+                onMouseLeave={() =>
+                  setHoveredRangeId((prev) => (prev === range.id ? null : prev))
+                }
                 title="Drag to adjust end time"
-                className={`absolute -right-1 top-1 bottom-1 w-1.5 rounded-[2px] cursor-ew-resize transition-opacity ${
-                  isSelected
-                    ? "bg-[#E5E5E5] opacity-95 hover:opacity-100"
-                    : "bg-[#A1A1A1] opacity-70 hover:opacity-100"
+                style={{ left: `${endPct}%` }}
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-6 flex items-center justify-center cursor-ew-resize ${
+                  isActive ? "z-25" : "z-20"
                 }`}
-              />
+              >
+                <span
+                  className={`w-1 h-4 rounded-[0.125rem] shadow-[0_0_0_1px_var(--rail-handle-ring)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    isActive
+                      ? "bg-[var(--rail-handle-active)]"
+                      : isHovered
+                        ? "bg-[var(--rail-handle-hover)]"
+                        : "bg-[var(--rail-handle)]"
+                  }`}
+                />
+              </div>
             </div>
           );
         })}
 
+        {/* Pending start pin indicator when user pressed Pin start (I) */}
+        {pendingStartMs !== null && pendingPct !== null && (
+          <div
+            className="absolute top-2 bottom-2 w-0.5 -translate-x-1/2 bg-[var(--accent-amber)] pointer-events-none z-25"
+            style={{ left: `${pendingPct}%` }}
+          >
+            <span
+              className={`absolute -top-4 px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--accent-amber)] text-[var(--accent-amber-ink)] text-[0.6875rem] font-medium tabular-nums leading-none whitespace-nowrap ${
+                pendingPct > 85 ? "right-1.5" : "left-1.5"
+              }`}
+            >
+              In {formatTime(pendingStartMs)}
+            </span>
+          </div>
+        )}
+
         {/* Vertical Playhead Blade */}
         <div
-          className="absolute -top-1.5 -bottom-1.5 w-0.5 bg-[#FAFAFA] pointer-events-none z-30"
+          className="absolute top-1 bottom-1 w-0.5 -translate-x-1/2 bg-[var(--playhead)] pointer-events-none z-30"
           style={{ left: toPct(currentTimeMs) }}
         >
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-[2px] bg-[#FAFAFA] rotate-45" />
+          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-[0.1rem] bg-[var(--playhead)] rotate-45" />
         </div>
       </div>
     </div>

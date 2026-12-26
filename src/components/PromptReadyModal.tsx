@@ -66,20 +66,20 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-5"
+      className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-5"
     >
-      <div className="w-full max-w-2xl max-h-[85vh] rounded-[8px] bg-[#101010] border border-white/[0.149] flex flex-col overflow-hidden">
+      <div className="w-full max-w-[42rem] max-h-[85vh] rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] shadow-[var(--shadow-floating)] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <header className="h-12 px-5 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="min-h-14 px-6 py-3 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-baseline gap-2.5 min-w-0">
             <h2
               id="prompt-ready-title"
-              className="text-[13px] font-semibold text-[#FAFAFA] truncate"
+              className="text-base font-medium text-[var(--text-primary)] truncate"
             >
               Prompt Ready
             </h2>
-            <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1] shrink-0">
-              {sortedRanges.length} {sortedRanges.length === 1 ? "note" : "notes"}
+            <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
+              {sortedRanges.length} {sortedRanges.length === 1 ? "feedback" : "feedbacks"}
             </span>
           </div>
 
@@ -88,72 +88,74 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
             onClick={onClose}
             aria-label="Close Prompt Ready modal"
             title="Close (Esc)"
-            className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="h-8 w-8 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] flex items-center justify-center transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer shrink-0"
           >
-            <TriageIcon name="x" size={14} />
+            <TriageIcon name="x" size={16} />
           </button>
         </header>
 
         {/* Structured Plain-Text Prompt Preview */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 select-text">
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5 select-text">
           {/* Session Metadata Card */}
-          <div className="rounded-[6px] bg-[#171717] border border-white/[0.086] divide-y divide-white/[0.086]">
-            <div className="px-4 py-3">
-              <div className="text-[14px] font-semibold text-[#FAFAFA] leading-snug">
+          <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-seam)] shadow-[var(--shadow-surface)] divide-y divide-[var(--border-seam)]">
+            <div className="px-4 py-3.5">
+              <div className="text-sm font-medium text-[var(--text-primary)] leading-snug">
                 Triage QA Feedback — {session.title}
               </div>
-              <p className="mt-2 text-[12px] text-[#D4D4D4] leading-relaxed">
+              <p className="mt-2 text-xs text-[var(--text-secondary)] leading-relaxed">
                 {PROMPT_AI_INSTRUCTION}
               </p>
             </div>
 
-            <div className="px-4 py-2.5 grid grid-cols-[84px_1fr] gap-y-1.5 gap-x-3 text-[12px]">
-              <span className="text-[#737373]">Recording</span>
-              <span className="font-mono text-[#D4D4D4] break-all leading-relaxed">
+            <div className="px-4 py-3 grid grid-cols-[5.5rem_1fr] gap-y-2 gap-x-3 text-xs">
+              <span className="text-[var(--text-muted)]">Recording</span>
+              <span className="font-mono text-[var(--text-secondary)] break-all leading-relaxed">
                 {session.videoPath}
               </span>
 
-              <span className="text-[#737373]">Duration</span>
-              <span className="font-mono tabular-nums text-[#FAFAFA]">
+              <span className="text-[var(--text-muted)]">Duration</span>
+              <span className="tabular-nums text-[var(--text-primary)]">
                 {formatTime(session.durationMs)}
               </span>
+
+              {session.resolution && (
+                <>
+                  <span className="text-[var(--text-muted)]">Resolution</span>
+                  <span className="tabular-nums text-[var(--text-primary)]">
+                    {session.resolution}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
           {/* Chronological Feedback Items */}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {sortedRanges.map((range, idx) => {
               const trimmed = range.comment.trim();
               return (
                 <div
                   key={range.id}
-                  className="rounded-[6px] bg-[#171717] border border-white/[0.086] px-4 py-3"
+                  className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-seam)] shadow-[var(--shadow-surface)] px-4 py-3.5"
                 >
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2 min-w-0 font-mono text-[12px] tabular-nums">
-                      <span className="text-[#737373] font-medium">{idx + 1}.</span>
-                      <span className="text-[#FAFAFA] font-medium">
-                        [{formatTime(range.startMs)} – {formatTime(range.endMs)}]
+                  <div className="flex items-center flex-wrap gap-2.5 mb-1.5 text-xs tabular-nums">
+                    <span className="text-[var(--text-muted)] font-medium">{idx + 1}.</span>
+                    <span className="text-[var(--text-primary)] font-medium">
+                      [{formatTime(range.startMs)} – {formatTime(range.endMs)}]
+                    </span>
+                    {range.tag && (
+                      <span className="px-2 py-0.5 rounded-md bg-[var(--bg-raised)] text-[var(--text-secondary)] font-medium">
+                        {range.tag}
                       </span>
-                      {range.tag && (
-                        <>
-                          <span className="text-[#737373]" aria-hidden="true">
-                            ·
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded-[4px] bg-[#262626] border border-white/[0.086] font-sans text-[11px] font-medium text-[#D4D4D4]">
-                            {range.tag}
-                          </span>
-                        </>
-                      )}
-                    </div>
+                    )}
                   </div>
 
                   <p
-                    className={`text-[12.5px] leading-relaxed whitespace-pre-wrap break-words ${
-                      trimmed ? "text-[#D4D4D4]" : "text-[#737373] italic"
+                    className={`text-sm leading-relaxed whitespace-pre-wrap break-words ${
+                      trimmed ? "text-[var(--text-secondary)]" : "text-[var(--text-muted)]"
                     }`}
                   >
-                    {trimmed || "(No comment provided.)"}
+                    {trimmed || "No comment provided"}
                   </p>
                 </div>
               );
@@ -161,24 +163,28 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
           </div>
 
           {copyError && (
-            <div className="px-3.5 py-2.5 rounded-[5px] bg-[#FF6568]/[0.11] border border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-start gap-2">
-              <TriageIcon name="alert" size={14} className="text-[#FF6568] mt-0.5 shrink-0" />
+            <div className="px-4 py-3 rounded-xl bg-[var(--accent-coral-soft)] border border-[var(--accent-coral-border)] text-xs text-[var(--text-primary)] flex items-start gap-2.5">
+              <TriageIcon
+                name="alert"
+                size={15}
+                className="text-[var(--accent-coral)] mt-0.5 shrink-0"
+              />
               <span>{copyError}</span>
             </div>
           )}
         </div>
 
         {/* Modal Footer */}
-        <footer className="px-5 py-3 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between gap-3 shrink-0">
-          <span className="text-[11px] text-[#737373]">
-            Copies plain text ready to paste into Claude Code, Antigravity, or Codex
+        <footer className="px-6 py-4 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-[var(--text-muted)]">
+            Copies plain text for Claude Code, Antigravity, or Codex
           </span>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="btn-secondary h-8 px-3 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] cursor-pointer"
+              className="btn-secondary h-9 px-3.5 text-sm cursor-pointer"
             >
               Close
             </button>
@@ -186,20 +192,20 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
             <button
               type="button"
               onClick={handleCopy}
-              className={`h-8 px-3.5 rounded-[5px] text-[12px] font-semibold inline-flex items-center gap-1.5 border transition-colors cursor-pointer ${
+              className={`h-9 px-4 rounded-lg text-sm font-medium inline-flex items-center gap-1.5 border transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                 copied
-                  ? "bg-[#00BB7F]/[0.14] border-[#00BB7F]/45 text-[#FAFAFA]"
+                  ? "bg-[var(--accent-emerald-soft)] border-[var(--accent-emerald-border)] text-[var(--accent-emerald)]"
                   : "btn-primary"
               }`}
             >
               {copied ? (
                 <>
-                  <TriageIcon name="check" size={13} className="text-[#00BB7F]" />
+                  <TriageIcon name="check" size={15} className="text-[var(--accent-emerald)]" />
                   <span>Copied</span>
                 </>
               ) : (
                 <>
-                  <TriageIcon name="copy" size={13} />
+                  <TriageIcon name="copy" size={15} />
                   <span>Copy</span>
                 </>
               )}

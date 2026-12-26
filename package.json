@@ -1,13 +1,13 @@
 {
   "name": "triage",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "node --experimental-strip-types --test src/lib/*.test.ts",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri-cli.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

@@ -1,336 +1,301 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { SessionData } from "../types/session";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { SessionData } from "../types/session.ts";
+import {
+  DEFAULT_SETTINGS,
+  isFrameRate,
+  isRecordingResolution,
+  type FrameRate,
+  type RecordingResolution,
+  type TriageSettings,
+} from "./settings.ts";
 
-interface StartedRecording {
+export type CaptureSourceKind = "monitor" | "window";
+
+export interface CaptureMonitor {
   id: string;
-  videoPath: string;
+  name: string;
+  isPrimary: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scaleFactor: number;
 }
 
-export interface RecordingHandlers {
-  /** Called immediately once MediaRecorder starts, before overlays finish initializing. */
+export interface CaptureWindow {
+  id: string;
+  title: string;
+  appName: string;
+  monitorX: number;
+  monitorY: number;
+  monitorWidth: number;
+  monitorHeight: number;
+  monitorScaleFactor: number;
+}
+
+export interface CaptureSources {
+  monitors: CaptureMonitor[];
+  windows: CaptureWindow[];
+}
+
+export interface StartNativeRecordingArgs {
+  sourceKind: CaptureSourceKind;
+  sourceId: string;
+  resolution: RecordingResolution;
+  frameRate: FrameRate;
+  systemAudio: boolean;
+}
+
+export interface StartedNativeRecording {
+  sessionId: string;
+  startedAt: number;
+  resolution: RecordingResolution;
+  frameRate: FrameRate;
+}
+
+export interface RecordingStatus {
+  elapsedMs: number;
+  bytesWritten: number;
+  resolution?: string;
+  frameRate?: number;
+  active?: boolean;
+}
+
+export interface NativeRecordingHandlers {
+  sourceKind: CaptureSourceKind;
+  sourceId: string;
+  resolution?: RecordingResolution;
+  frameRate?: FrameRate;
+  systemAudio?: boolean;
+  /** Called immediately once native capture starts. */
   onStarted?: (recorder: ActiveRecorder) => void;
-  /** Called whenever live bytes written to disk changes (starting at 0). */
+  /** Called immediately when stop/finalization begins (from pill, main window, or window close). */
+  onStopping?: () => void;
+  /** Called whenever monotonic disk bytes written updates (starting at 0). */
   onBytesWritten?: (bytesWritten: number) => void;
-  /** The video was written to disk and its session saved. */
+  /** Called when the MP4 recording and session metadata are finalized on disk. */
   onSaved: (session: SessionData) => void;
-  /** Something went wrong (the recording may still have been saved). */
+  /** Called when stopping or saving fails. */
   onError: (message: string) => void;
-  /** Always called exactly once when the recording is over, after onSaved/onError. */
+  /** Always called once when the recording ends, after onSaved/onError. */
   onEnded: () => void;
 }
 
 export interface ActiveRecorder {
   sessionId: string;
   startedAt: number;
-  /** Stops and saves. Safe to call any number of times from any source. */
+  resolution: RecordingResolution;
+  frameRate: FrameRate;
+  /** Stops and finalizes the native recording. Safe to call multiple times. */
   stop: () => Promise<void>;
 }
 
-export interface RecordingStatus {
-  elapsedMs: number;
-  bytesWritten: number;
-  /** False when the recording has stopped so a persistent pill resets cleanly. */
-  active?: boolean;
-}
-
-const RECORDER_STOP_TIMEOUT_MS = 5000;
-const THUMBNAIL_TIMEOUT_MS = 3000;
-
-export interface RecordingFormat {
-  mimeType: string;
-  extension: "mp4" | "webm";
-}
-
-const RECORDING_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
-  { mimeType: "video/mp4;codecs=avc1.42E01E", extension: "mp4" },
-  { mimeType: "video/mp4;codecs=avc1", extension: "mp4" },
-  { mimeType: "video/mp4", extension: "mp4" },
-  { mimeType: "video/webm;codecs=vp9", extension: "webm" },
-  { mimeType: "video/webm;codecs=vp8", extension: "webm" },
-  { mimeType: "video/webm", extension: "webm" },
-];
-
-export function pickRecordingFormat(
-  isTypeSupported: (mimeType: string) => boolean = (type) =>
-    typeof MediaRecorder !== "undefined" &&
-    typeof MediaRecorder.isTypeSupported === "function" &&
-    MediaRecorder.isTypeSupported(type)
-): RecordingFormat {
-  for (const candidate of RECORDING_FORMAT_CANDIDATES) {
-    if (isTypeSupported(candidate.mimeType)) {
-      return candidate;
-    }
+/**
+ * Builds validated camelCase arguments for the `start_native_recording` Tauri command.
+ */
+export function buildStartRecordingArgs(
+  sourceKind: CaptureSourceKind,
+  sourceId: string,
+  settings: Partial<Pick<TriageSettings, "resolution" | "frameRate" | "systemAudio">> = {}
+): StartNativeRecordingArgs {
+  const trimmedId = sourceId.trim();
+  if (!trimmedId) {
+    throw new Error("A screen or window must be selected before starting a recording.");
   }
-  return { mimeType: "", extension: "webm" };
+
+  return {
+    sourceKind,
+    sourceId: trimmedId,
+    resolution: isRecordingResolution(settings.resolution)
+      ? settings.resolution
+      : DEFAULT_SETTINGS.resolution,
+    frameRate: isFrameRate(settings.frameRate)
+      ? settings.frameRate
+      : DEFAULT_SETTINGS.frameRate,
+    systemAudio:
+      typeof settings.systemAudio === "boolean"
+        ? settings.systemAudio
+        : DEFAULT_SETTINGS.systemAudio,
+  };
 }
 
-/** Resolves with `fallback` if `promise` has not settled within `ms`. Never rejects. */
-function settleWithin<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(fallback), ms);
-    promise.then(
-      (value) => {
-        window.clearTimeout(timer);
-        resolve(value);
-      },
-      () => {
-        window.clearTimeout(timer);
-        resolve(fallback);
-      }
-    );
-  });
+/**
+ * Enforces strictly non-decreasing, non-negative byte counts across live telemetry ticks.
+ */
+export function mergeMonotonicBytes(previousBytes: number, nextBytes: unknown): number {
+  const safePrev =
+    typeof previousBytes === "number" && Number.isFinite(previousBytes) && previousBytes > 0
+      ? previousBytes
+      : 0;
+  const safeNext =
+    typeof nextBytes === "number" && Number.isFinite(nextBytes) && nextBytes > 0 ? nextBytes : 0;
+  return Math.max(safePrev, safeNext);
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
+export type MonitorRoleLabel = "Main" | "External";
+
+/**
+ * Formats a display's role badge for the capture picker (`Main` for primary, `External` otherwise).
+ */
+export function formatMonitorRole(isPrimary: boolean): MonitorRoleLabel {
+  return isPrimary ? "Main" : "External";
 }
 
-async function captureThumbnail(stream: MediaStream): Promise<string | null> {
-  const video = document.createElement("video");
-  try {
-    video.srcObject = stream;
-    video.muted = true;
-    video.playsInline = true;
-    await video.play();
-    if (video.readyState < 2) {
-      await new Promise<void>((resolve) => {
-        video.addEventListener("loadeddata", () => resolve(), { once: true });
-      });
-    }
-    const w = Math.min(480, video.videoWidth || 480);
-    const h = Math.round(w * ((video.videoHeight || 270) / (video.videoWidth || 480)));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, w, h);
-    return canvas.toDataURL("image/png");
-  } catch {
-    return null;
-  } finally {
-    video.pause();
-    video.srcObject = null;
-  }
+/**
+ * Formats monitor physical dimensions cleanly for the capture picker (e.g. `1920 × 1080`).
+ */
+export function formatMonitorDimensions(
+  monitor: Pick<CaptureMonitor, "width" | "height">
+): string {
+  const w = Number.isFinite(monitor.width) && monitor.width > 0 ? Math.round(monitor.width) : 0;
+  const h = Number.isFinite(monitor.height) && monitor.height > 0 ? Math.round(monitor.height) : 0;
+  return `${w} × ${h}`;
 }
 
-export async function beginScreenRecording(handlers: RecordingHandlers): Promise<ActiveRecorder> {
-  const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: { frameRate: { ideal: 30, max: 30 } },
-    audio: false,
-  });
-  const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
-
-  let format = pickRecordingFormat();
-  let recorder: MediaRecorder;
-  try {
-    recorder = format.mimeType
-      ? new MediaRecorder(stream, {
-          mimeType: format.mimeType,
-          videoBitsPerSecond: 3_000_000,
+/**
+ * Normalizes raw sources returned by `list_capture_sources`, sorting the primary display first
+ * and filtering any malformed empty entries.
+ */
+export function normalizeCaptureSources(raw: CaptureSources | null | undefined): CaptureSources {
+  const monitors = Array.isArray(raw?.monitors)
+    ? raw.monitors
+        .filter((m) => m && typeof m.id === "string" && m.id.trim().length > 0)
+        .map((m) => ({
+          ...m,
+          id: m.id.trim(),
+          name: (m.name || "Display").trim(),
+        }))
+        .sort((a, b) => {
+          if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
+          if (a.x !== b.x) return a.x - b.x;
+          return a.y - b.y;
         })
-      : new MediaRecorder(stream);
-  } catch (err) {
-    if (format.extension === "mp4") {
-      const webmFallback = pickRecordingFormat(
-        (type) =>
-          type.startsWith("video/webm") &&
-          typeof MediaRecorder !== "undefined" &&
-          typeof MediaRecorder.isTypeSupported === "function" &&
-          MediaRecorder.isTypeSupported(type)
-      );
-      try {
-        format = webmFallback;
-        recorder = format.mimeType
-          ? new MediaRecorder(stream, {
-              mimeType: format.mimeType,
-              videoBitsPerSecond: 3_000_000,
-            })
-          : new MediaRecorder(stream);
-      } catch (fallbackErr) {
-        stopTracks();
-        throw fallbackErr;
-      }
-    } else {
-      stopTracks();
-      throw err;
-    }
-  }
+    : [];
 
-  let extension: "mp4" | "webm" = format.extension;
-  if (!format.mimeType && recorder.mimeType.toLowerCase().includes("mp4")) {
-    extension = "mp4";
-  }
+  const windows = Array.isArray(raw?.windows)
+    ? raw.windows
+        .filter(
+          (w) =>
+            w &&
+            typeof w.id === "string" &&
+            w.id.trim().length > 0 &&
+            typeof w.title === "string" &&
+            w.title.trim().length > 0
+        )
+        .map((w) => ({
+          ...w,
+          id: w.id.trim(),
+          title: w.title.trim(),
+          appName: typeof w.appName === "string" ? w.appName.trim() : "",
+        }))
+    : [];
 
-  let started: StartedRecording;
-  try {
-    started = await invoke<StartedRecording>("start_session_recording", { extension });
-  } catch (err) {
-    stopTracks();
-    throw err;
-  }
+  return { monitors, windows };
+}
 
-  // Grab the thumbnail while the main window is still visible; bounded so Stop can't hang on it.
-  const thumbPromise = settleWithin(captureThumbnail(stream), THUMBNAIL_TIMEOUT_MS, null);
+export async function listCaptureSources(): Promise<CaptureSources> {
+  const sources = await invoke<CaptureSources>("list_capture_sources");
+  return normalizeCaptureSources(sources);
+}
 
-  const startedAt = Date.now();
+export async function beginNativeRecording(
+  handlers: NativeRecordingHandlers
+): Promise<ActiveRecorder> {
+  const args = buildStartRecordingArgs(handlers.sourceKind, handlers.sourceId, {
+    resolution: handlers.resolution,
+    frameRate: handlers.frameRate,
+    systemAudio: handlers.systemAudio,
+  });
+
   let bytesWritten = 0;
-  let writeChain: Promise<void> = Promise.resolve();
-  let failure: string | null = null;
+  let started = false;
+  let pendingStop = false;
   let stopPromise: Promise<void> | null = null;
+  let unlistenStatus: UnlistenFn | null = null;
   let unlistenStop: UnlistenFn | null = null;
-  let tickTimer: number | null = null;
 
-  const emitStatus = (active = true) => {
-    const payload: RecordingStatus = active
-      ? { elapsedMs: Date.now() - startedAt, bytesWritten, active: true }
-      : { elapsedMs: 0, bytesWritten: 0, active: false };
-    void emit<RecordingStatus>("triage://recording-status", payload);
-  };
-
-  // Chunks are written strictly in order. If one fails, later chunks are skipped and the
-  // recording stops, so the file on disk is never silently corrupted mid-stream.
-  recorder.ondataavailable = (event) => {
-    if (!event.data || event.data.size === 0) return;
-    const blob = event.data;
-    writeChain = writeChain
-      .then(async () => {
-        if (failure) return;
-        const chunkBase64 = await blobToBase64(blob);
-        const totalBytes = await invoke<number>("append_recording_chunk", {
-          sessionId: started.id,
-          chunkBase64,
-        });
-        bytesWritten = totalBytes;
-        handlers.onBytesWritten?.(totalBytes);
-        if (!stopPromise) {
-          emitStatus(true);
-        }
-      })
-      .catch((err) => {
-        if (!failure) {
-          failure = `Recording stopped early: could not write the video to disk (${String(err)}).`;
-          void stop();
-        }
-      });
-  };
-
-  recorder.onerror = () => {
-    if (!failure) failure = "Recording stopped early: the screen recorder reported an error.";
-    void stop();
+  const cleanupListeners = () => {
+    unlistenStatus?.();
+    unlistenStatus = null;
+    unlistenStop?.();
+    unlistenStop = null;
   };
 
   const stop = (): Promise<void> => {
     if (stopPromise) return stopPromise;
 
+    handlers.onStopping?.();
     stopPromise = (async () => {
-      if (tickTimer !== null) {
-        window.clearInterval(tickTimer);
-        tickTimer = null;
-      }
-      unlistenStop?.();
-      const durationMs = Math.max(500, Date.now() - startedAt);
-
-      // recorder.stop() flushes a final dataavailable event before "stop" fires.
-      await settleWithin(
-        new Promise<void>((resolve) => {
-          if (recorder.state === "inactive") {
-            resolve();
-            return;
-          }
-          recorder.addEventListener("stop", () => resolve(), { once: true });
-          try {
-            recorder.stop();
-          } catch {
-            resolve();
-          }
-        }),
-        RECORDER_STOP_TIMEOUT_MS,
-        undefined
-      );
-      stopTracks();
-
-      // Take the border strips and pill down right away, then finish writing.
-      await invoke("stop_recording_overlays").catch(() => {});
-      await writeChain;
-
-      const thumbBase64 = await thumbPromise;
-      return invoke<SessionData>("finish_session_recording", {
-        sessionId: started.id,
-        durationMs,
-        thumbBase64,
-      });
+      cleanupListeners();
+      return invoke<SessionData>("stop_native_recording");
     })()
       .then(
         (session) => {
-          if (failure) handlers.onError(failure);
           handlers.onSaved(session);
         },
-        async (err) => {
-          stopTracks();
-          await invoke("stop_recording_overlays").catch(() => {});
-          await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
-          handlers.onError(failure ?? `Recording could not be saved: ${String(err)}`);
+        (err) => {
+          handlers.onError(`Recording could not be saved: ${String(err)}`);
         }
       )
       .finally(() => {
-        emitStatus(false);
         handlers.onEnded();
       });
 
     return stopPromise;
   };
 
-  // Stop cleanly if the captured window closes or the OS ends the capture.
-  stream.getVideoTracks()[0]?.addEventListener("ended", () => void stop());
-
   try {
-    unlistenStop = await listen("triage://stop-recording", () => void stop());
-    recorder.start(1000);
+    unlistenStatus = await listen<RecordingStatus>("triage://recording-status", (event) => {
+      if (stopPromise) return;
+      const payload = event.payload;
+      if (payload.active === false) {
+        return;
+      }
+      const nextBytes = mergeMonotonicBytes(bytesWritten, payload.bytesWritten);
+      if (nextBytes !== bytesWritten) {
+        bytesWritten = nextBytes;
+        handlers.onBytesWritten?.(bytesWritten);
+      }
+    });
+
+    unlistenStop = await listen("triage://stop-recording", () => {
+      if (started) {
+        void stop();
+      } else {
+        pendingStop = true;
+      }
+    });
+
+    const response = await invoke<StartedNativeRecording>("start_native_recording", {
+      sourceKind: args.sourceKind,
+      sourceId: args.sourceId,
+      resolution: args.resolution,
+      frameRate: args.frameRate,
+      systemAudio: args.systemAudio,
+    });
+
+    started = true;
+    const activeRecorder: ActiveRecorder = {
+      sessionId: response.sessionId,
+      startedAt: response.startedAt || Date.now(),
+      resolution: isRecordingResolution(response.resolution)
+        ? response.resolution
+        : args.resolution,
+      frameRate: isFrameRate(response.frameRate) ? response.frameRate : args.frameRate,
+      stop,
+    };
+
+    handlers.onStarted?.(activeRecorder);
+    handlers.onBytesWritten?.(bytesWritten);
+
+    if (pendingStop) {
+      void stop();
+    }
+
+    return activeRecorder;
   } catch (err) {
-    unlistenStop?.();
-    stopTracks();
-    await invoke("abort_session_recording", { sessionId: started.id }).catch(() => {});
+    cleanupListeners();
     throw err;
   }
-
-  const activeRecorder: ActiveRecorder = { sessionId: started.id, startedAt, stop };
-
-  // Transition the UI into RecordingView immediately before awaiting overlays so the
-  // Stop button is always reachable even if overlays take a moment or fail to open.
-  handlers.onBytesWritten?.(0);
-  handlers.onStarted?.(activeRecorder);
-  void emit<RecordingStatus>("triage://recording-status", {
-    elapsedMs: 0,
-    bytesWritten: 0,
-    active: true,
-  });
-
-  tickTimer = window.setInterval(() => {
-    emitStatus(true);
-  }, 1000);
-
-  try {
-    await invoke("start_recording_overlays");
-    if (stopPromise) {
-      await invoke("stop_recording_overlays").catch(() => {});
-    } else {
-      emitStatus(true);
-    }
-  } catch (err) {
-    // Keep recording: the main window stays open with its own Stop button.
-    handlers.onError(
-      `Recording border could not be shown (${String(err)}). Recording continues; stop it here.`
-    );
-  }
-
-  return activeRecorder;
 }
