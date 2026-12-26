@@ -7,13 +7,16 @@ import {
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_FETCH_TIMEOUT_MS,
   UPDATE_FOCUS_COOLDOWN_MS,
+  applyUpdateCheckResult,
   checkForUpdate,
   checkForUpdateResult,
   compareSemver,
+  formatUpdateTooltip,
   parseSemver,
   parseUpdatePriority,
   resolveLatestUpdate,
   sanitizeReleaseUrl,
+  type UpdateInfo,
 } from "./updates.ts";
 
 test("exported constants match Sprint 11 contract", () => {
@@ -370,4 +373,70 @@ test("checkForUpdate fails silently on network error, timeout abort, HTTP 403/42
     status: "error",
   });
   assert.equal(called, false);
+});
+
+test("formatUpdateTooltip formats optional and recommended tooltips cleanly", () => {
+  const baseUpdate: UpdateInfo = {
+    currentVersion: "0.1.0",
+    latestVersion: "0.2.0",
+    tagName: "v0.2.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`,
+    priority: "optional",
+    isPrerelease: true,
+    title: "Triage v0.2.0",
+  };
+
+  assert.equal(
+    formatUpdateTooltip(baseUpdate),
+    "Update available: v0.2.0 (Optional) — Click to view on GitHub"
+  );
+  assert.equal(
+    formatUpdateTooltip({ ...baseUpdate, priority: "recommended" }),
+    "Update available: v0.2.0 (Recommended) — Click to view on GitHub"
+  );
+  assert.equal(
+    formatUpdateTooltip({ ...baseUpdate, latestVersion: "v0.2.0" }),
+    "Update available: v0.2.0 (Optional) — Click to view on GitHub"
+  );
+});
+
+test("applyUpdateCheckResult updates on new release, clears on up-to-date, and preserves state on error", () => {
+  const existingUpdate: UpdateInfo = {
+    currentVersion: "0.1.0",
+    latestVersion: "0.2.0",
+    tagName: "v0.2.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`,
+    priority: "optional",
+    isPrerelease: true,
+    title: "Triage v0.2.0",
+  };
+  const newerUpdate: UpdateInfo = {
+    ...existingUpdate,
+    latestVersion: "0.3.0",
+    tagName: "v0.3.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.3.0`,
+    priority: "recommended",
+    title: "Triage v0.3.0",
+  };
+
+  assert.deepEqual(
+    applyUpdateCheckResult(null, { status: "update", update: existingUpdate }),
+    existingUpdate
+  );
+  assert.deepEqual(
+    applyUpdateCheckResult(existingUpdate, {
+      status: "update",
+      update: newerUpdate,
+    }),
+    newerUpdate
+  );
+  assert.deepEqual(
+    applyUpdateCheckResult(existingUpdate, { status: "error" }),
+    existingUpdate
+  );
+  assert.equal(applyUpdateCheckResult(null, { status: "error" }), null);
+  assert.equal(
+    applyUpdateCheckResult(existingUpdate, { status: "up-to-date" }),
+    null
+  );
 });

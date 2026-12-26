@@ -18,10 +18,19 @@ import {
 } from "./lib/settings";
 import { CapturePickerModal } from "./components/CapturePickerModal";
 import { SettingsModal } from "./components/SettingsModal";
+import {
+  UPDATE_CHECK_INITIAL_DELAY_MS,
+  UPDATE_CHECK_INTERVAL_MS,
+  UPDATE_FOCUS_COOLDOWN_MS,
+  applyUpdateCheckResult,
+  checkForUpdateResult,
+  type UpdateInfo,
+} from "./lib/updates";
 import { HomeView } from "./views/HomeView";
 import { EditorView } from "./views/EditorView";
 import { RecordingPill } from "./views/RecordingPill";
 import { RecordingView } from "./views/RecordingView";
+import pkg from "../package.json";
 
 export function App() {
   const view = new URLSearchParams(window.location.search).get("view");
@@ -62,7 +71,61 @@ function MainApp() {
   );
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
   const recorderRef = useRef<ActiveRecorder | null>(null);
+  const recordingActiveRef = useRef(false);
+
+  useEffect(() => {
+    recordingActiveRef.current = recordingStartedAt !== null || isStarting;
+  }, [recordingStartedAt, isStarting]);
+
+  useEffect(() => {
+    let mounted = true;
+    let inFlight = false;
+    let hasInitialDelayElapsed = false;
+    let lastCheckAt = 0;
+
+    const runUpdateCheck = async () => {
+      if (!mounted || inFlight || recordingActiveRef.current) return;
+      inFlight = true;
+      lastCheckAt = Date.now();
+      try {
+        const result = await checkForUpdateResult(pkg.version);
+        if (!mounted) return;
+        setAvailableUpdate((prev) => applyUpdateCheckResult(prev, result));
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      hasInitialDelayElapsed = true;
+      void runUpdateCheck();
+    }, UPDATE_CHECK_INITIAL_DELAY_MS);
+
+    const intervalTimer = window.setInterval(() => {
+      void runUpdateCheck();
+    }, UPDATE_CHECK_INTERVAL_MS);
+
+    const handleWindowFocus = () => {
+      if (!hasInitialDelayElapsed || recordingActiveRef.current) return;
+      if (Date.now() - lastCheckAt < UPDATE_FOCUS_COOLDOWN_MS) return;
+      void runUpdateCheck();
+    };
+
+    window.addEventListener("focus", handleWindowFocus);
+
+    return () => {
+      mounted = false;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalTimer);
+      window.removeEventListener("focus", handleWindowFocus);
+    };
+  }, []);
+
+  const handleOpenUpdate = useCallback(() => {
+    void invoke("open_releases_page", { url: availableUpdate?.url }).catch(() => {});
+  }, [availableUpdate]);
 
   useEffect(() => {
     applySettingsToDocument(settings);
@@ -246,10 +309,12 @@ function MainApp() {
         frameRate={settings.frameRate}
         isStarting={isStarting}
         error={error}
+        availableUpdate={availableUpdate}
         onStartRecording={handleOpenCapturePicker}
         onOpenSession={setActiveSession}
         onDeleteSession={handleDeleteSession}
         onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenUpdate={handleOpenUpdate}
       />
       {showCapturePicker && (
         <CapturePickerModal

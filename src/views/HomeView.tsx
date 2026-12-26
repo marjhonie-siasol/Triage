@@ -3,6 +3,7 @@ import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
 import type { FrameRate, RecordingResolution } from "../lib/settings";
 import { formatTime } from "../lib/format";
+import { formatUpdateTooltip, type UpdateInfo } from "../lib/updates";
 import pkg from "../../package.json";
 
 interface HomeViewProps {
@@ -11,10 +12,12 @@ interface HomeViewProps {
   frameRate: FrameRate;
   isStarting: boolean;
   error: string | null;
+  availableUpdate: UpdateInfo | null;
   onStartRecording: () => void;
   onOpenSession: (session: SessionData) => void;
   onDeleteSession: (id: string) => void;
   onOpenSettings: () => void;
+  onOpenUpdate: () => void;
 }
 
 function formatDate(iso: string): string {
@@ -34,10 +37,12 @@ export function HomeView({
   frameRate,
   isStarting,
   error,
+  availableUpdate,
   onStartRecording,
   onOpenSession,
   onDeleteSession,
   onOpenSettings,
+  onOpenUpdate,
 }: HomeViewProps) {
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -167,7 +172,28 @@ export function HomeView({
 
       {/* Quiet Footer */}
       <footer className="min-h-10 px-6 py-2 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex items-center justify-between gap-4 text-xs text-[var(--text-muted)] shrink-0">
-        <span className="tabular-nums">Triage v{pkg.version}</span>
+        {availableUpdate ? (
+          <button
+            type="button"
+            onClick={onOpenUpdate}
+            title={formatUpdateTooltip(availableUpdate)}
+            aria-label={formatUpdateTooltip(availableUpdate)}
+            className="group inline-flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
+          >
+            <span className="tabular-nums">Triage v{pkg.version}</span>
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full bg-[var(--accent-coral)] shrink-0"
+            />
+            {availableUpdate.priority === "recommended" && (
+              <span className="text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]">
+                Update recommended
+              </span>
+            )}
+          </button>
+        ) : (
+          <span className="tabular-nums">Triage v{pkg.version}</span>
+        )}
         <div className="flex items-center gap-4 tabular-nums">
           <span>{recordingResolution}</span>
           <span>{frameRate} fps</span>

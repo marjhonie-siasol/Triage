@@ -331,6 +331,29 @@ export async function checkForUpdateResult(
   }
 }
 
+export function formatUpdateTooltip(update: UpdateInfo): string {
+  const normalizedVersion =
+    update.latestVersion.startsWith("v") || update.latestVersion.startsWith("V")
+      ? update.latestVersion.slice(1)
+      : update.latestVersion;
+  const priorityLabel =
+    update.priority === "recommended" ? "Recommended" : "Optional";
+  return `Update available: v${normalizedVersion} (${priorityLabel}) — Click to view on GitHub`;
+}
+
+export function applyUpdateCheckResult(
+  current: UpdateInfo | null,
+  result: UpdateCheckResult
+): UpdateInfo | null {
+  if (result.status === "update") {
+    return result.update;
+  }
+  if (result.status === "up-to-date") {
+    return null;
+  }
+  return current;
+}
+
 export async function checkForUpdate(
   currentVersion: string,
   fetchImpl: typeof fetch = fetch,
