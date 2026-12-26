@@ -1,0 +1,44 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Triage Dev",
+  "identifier": "com.triage.desktop.dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Triage (Dev)",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
+      },
+      {
+        "label": "recording-pill",
+        "title": "Triage recording",
+        "url": "index.html?view=pill",
+        "width": 248,
+        "height": 44,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
+      }
+    ],
+    "security": {
+      "assetProtocol": {
+        "scope": [
+          "$APPDATA/**",
+          "$APPLOCALDATA/**",
+          "$VIDEO/Triage-Dev/Sessions/**"
+        ]
+      }
+    }
+  }
+}

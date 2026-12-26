@@ -1,15 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pickRecordingFormat } from "./capture.ts";
+import { createMediaRecorder, pickRecordingFormat } from "./capture.ts";
 
-test("pickRecordingFormat prefers MP4 codecs in priority order", () => {
-  const fullSupport = pickRecordingFormat(() => true);
+test("pickRecordingFormat (video-only) prefers MP4 codecs in priority order", () => {
+  const fullSupport = pickRecordingFormat(false, () => true);
   assert.deepEqual(fullSupport, {
     mimeType: "video/mp4;codecs=avc1.42E01E",
     extension: "mp4",
   });
 
   const genericAvc = pickRecordingFormat(
+    false,
     (type) => type === "video/mp4;codecs=avc1" || type.startsWith("video/webm")
   );
   assert.deepEqual(genericAvc, {
@@ -18,6 +19,7 @@ test("pickRecordingFormat prefers MP4 codecs in priority order", () => {
   });
 
   const containerOnlyMp4 = pickRecordingFormat(
+    false,
     (type) => type === "video/mp4" || type === "video/webm;codecs=vp9"
   );
   assert.deepEqual(containerOnlyMp4, {
@@ -26,14 +28,15 @@ test("pickRecordingFormat prefers MP4 codecs in priority order", () => {
   });
 });
 
-test("pickRecordingFormat falls back cleanly to WebM when MP4 is unsupported", () => {
-  const vp9 = pickRecordingFormat((type) => type.startsWith("video/webm"));
+test("pickRecordingFormat (video-only) falls back cleanly to WebM when MP4 is unsupported", () => {
+  const vp9 = pickRecordingFormat(false, (type) => type.startsWith("video/webm"));
   assert.deepEqual(vp9, {
     mimeType: "video/webm;codecs=vp9",
     extension: "webm",
   });
 
   const vp8 = pickRecordingFormat(
+    false,
     (type) => type === "video/webm;codecs=vp8" || type === "video/webm"
   );
   assert.deepEqual(vp8, {
@@ -41,9 +44,139 @@ test("pickRecordingFormat falls back cleanly to WebM when MP4 is unsupported", (
     extension: "webm",
   });
 
-  const noneSupported = pickRecordingFormat(() => false);
+  const bareWebm = pickRecordingFormat(false, (type) => type === "video/webm");
+  assert.deepEqual(bareWebm, {
+    mimeType: "video/webm",
+    extension: "webm",
+  });
+
+  const noneSupported = pickRecordingFormat(false, () => false);
   assert.deepEqual(noneSupported, {
     mimeType: "",
     extension: "webm",
   });
+});
+
+test("pickRecordingFormat (audio+video) prefers MP4+AAC codecs in priority order", () => {
+  const fullSupport = pickRecordingFormat(true, () => true);
+  assert.deepEqual(fullSupport, {
+    mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+    extension: "mp4",
+  });
+
+  const genericAvcAac = pickRecordingFormat(
+    true,
+    (type) => type === "video/mp4;codecs=avc1,mp4a.40.2" || type.startsWith("video/webm")
+  );
+  assert.deepEqual(genericAvcAac, {
+    mimeType: "video/mp4;codecs=avc1,mp4a.40.2",
+    extension: "mp4",
+  });
+
+  const containerOnlyMp4 = pickRecordingFormat(
+    true,
+    (type) => type === "video/mp4" || type === "video/webm;codecs=vp9,opus"
+  );
+  assert.deepEqual(containerOnlyMp4, {
+    mimeType: "video/mp4",
+    extension: "mp4",
+  });
+});
+
+test("pickRecordingFormat (audio+video) falls back cleanly to WebM+Opus and bare containers", () => {
+  const vp9Opus = pickRecordingFormat(true, (type) => type.startsWith("video/webm"));
+  assert.deepEqual(vp9Opus, {
+    mimeType: "video/webm;codecs=vp9,opus",
+    extension: "webm",
+  });
+
+  const vp8Opus = pickRecordingFormat(
+    true,
+    (type) => type === "video/webm;codecs=vp8,opus" || type === "video/webm"
+  );
+  assert.deepEqual(vp8Opus, {
+    mimeType: "video/webm;codecs=vp8,opus",
+    extension: "webm",
+  });
+
+  const bareWebm = pickRecordingFormat(true, (type) => type === "video/webm");
+  assert.deepEqual(bareWebm, {
+    mimeType: "video/webm",
+    extension: "webm",
+  });
+
+  const noneSupported = pickRecordingFormat(true, () => false);
+  assert.deepEqual(noneSupported, {
+    mimeType: "",
+    extension: "webm",
+  });
+});
+
+test("createMediaRecorder passes audioBitsPerSecond when hasAudio is true and falls back on constructor errors", () => {
+  const attempts: Array<MediaRecorderOptions | undefined> = [];
+
+  class FakeMediaRecorder {
+    mimeType: string;
+    constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+      attempts.push(options);
+      if (options?.mimeType?.startsWith("video/mp4")) {
+        throw new Error("NotSupportedError");
+      }
+      this.mimeType = options?.mimeType ?? "video/webm";
+    }
+  }
+
+  const fakeStream = {} as MediaStream;
+  const result = createMediaRecorder(
+    fakeStream,
+    true,
+    () => true,
+    FakeMediaRecorder as unknown as typeof MediaRecorder
+  );
+
+  assert.deepEqual(result.format, {
+    mimeType: "video/webm;codecs=vp9,opus",
+    extension: "webm",
+  });
+  assert.deepEqual(
+    attempts.map((a) => a?.mimeType),
+    [
+      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+      "video/mp4;codecs=avc1,mp4a.40.2",
+      "video/mp4",
+      "video/webm;codecs=vp9,opus",
+    ]
+  );
+  for (const attempt of attempts) {
+    assert.equal(attempt?.videoBitsPerSecond, 3_000_000);
+    assert.equal(attempt?.audioBitsPerSecond, 128_000);
+  }
+});
+
+test("createMediaRecorder omits audioBitsPerSecond when hasAudio is false", () => {
+  const attempts: Array<MediaRecorderOptions | undefined> = [];
+
+  class FakeMediaRecorder {
+    mimeType: string;
+    constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+      attempts.push(options);
+      this.mimeType = options?.mimeType ?? "video/mp4";
+    }
+  }
+
+  const fakeStream = {} as MediaStream;
+  const result = createMediaRecorder(
+    fakeStream,
+    false,
+    () => true,
+    FakeMediaRecorder as unknown as typeof MediaRecorder
+  );
+
+  assert.deepEqual(result.format, {
+    mimeType: "video/mp4;codecs=avc1.42E01E",
+    extension: "mp4",
+  });
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0]?.videoBitsPerSecond, 3_000_000);
+  assert.equal(attempts[0]?.audioBitsPerSecond, undefined);
 });

@@ -42,7 +42,7 @@ export interface RecordingFormat {
   extension: "mp4" | "webm";
 }
 
-const RECORDING_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
+const VIDEO_ONLY_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
   { mimeType: "video/mp4;codecs=avc1.42E01E", extension: "mp4" },
   { mimeType: "video/mp4;codecs=avc1", extension: "mp4" },
   { mimeType: "video/mp4", extension: "mp4" },
@@ -51,18 +51,83 @@ const RECORDING_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
   { mimeType: "video/webm", extension: "webm" },
 ];
 
-export function pickRecordingFormat(
-  isTypeSupported: (mimeType: string) => boolean = (type) =>
+const AUDIO_VIDEO_FORMAT_CANDIDATES: readonly RecordingFormat[] = [
+  { mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2", extension: "mp4" },
+  { mimeType: "video/mp4;codecs=avc1,mp4a.40.2", extension: "mp4" },
+  { mimeType: "video/mp4", extension: "mp4" },
+  { mimeType: "video/webm;codecs=vp9,opus", extension: "webm" },
+  { mimeType: "video/webm;codecs=vp8,opus", extension: "webm" },
+  { mimeType: "video/webm", extension: "webm" },
+];
+
+function defaultIsTypeSupported(type: string): boolean {
+  return (
     typeof MediaRecorder !== "undefined" &&
     typeof MediaRecorder.isTypeSupported === "function" &&
     MediaRecorder.isTypeSupported(type)
+  );
+}
+
+export function pickRecordingFormat(
+  hasAudio = false,
+  isTypeSupported: (mimeType: string) => boolean = defaultIsTypeSupported
 ): RecordingFormat {
-  for (const candidate of RECORDING_FORMAT_CANDIDATES) {
+  const candidates = hasAudio ? AUDIO_VIDEO_FORMAT_CANDIDATES : VIDEO_ONLY_FORMAT_CANDIDATES;
+  for (const candidate of candidates) {
     if (isTypeSupported(candidate.mimeType)) {
       return candidate;
     }
   }
   return { mimeType: "", extension: "webm" };
+}
+
+function buildRecorderOptions(mimeType: string, hasAudio: boolean): MediaRecorderOptions {
+  const options: MediaRecorderOptions = {
+    videoBitsPerSecond: 3_000_000,
+  };
+  if (mimeType) {
+    options.mimeType = mimeType;
+  }
+  if (hasAudio) {
+    options.audioBitsPerSecond = 128_000;
+  }
+  return options;
+}
+
+export function createMediaRecorder(
+  stream: MediaStream,
+  hasAudio: boolean,
+  isTypeSupported: (mimeType: string) => boolean = defaultIsTypeSupported,
+  MediaRecorderCtor: typeof MediaRecorder = MediaRecorder
+): { recorder: MediaRecorder; format: RecordingFormat } {
+  const failedMimeTypes = new Set<string>();
+
+  while (true) {
+    const format = pickRecordingFormat(
+      hasAudio,
+      (type) => !failedMimeTypes.has(type) && isTypeSupported(type)
+    );
+    if (!format.mimeType) {
+      break;
+    }
+    try {
+      const recorder = new MediaRecorderCtor(
+        stream,
+        buildRecorderOptions(format.mimeType, hasAudio)
+      );
+      return { recorder, format };
+    } catch {
+      failedMimeTypes.add(format.mimeType);
+    }
+  }
+
+  try {
+    const recorder = new MediaRecorderCtor(stream, buildRecorderOptions("", hasAudio));
+    return { recorder, format: { mimeType: "", extension: "webm" } };
+  } catch {
+    const recorder = new MediaRecorderCtor(stream);
+    return { recorder, format: { mimeType: "", extension: "webm" } };
+  }
 }
 
 /** Resolves with `fallback` if `promise` has not settled within `ms`. Never rejects. */
@@ -123,46 +188,27 @@ async function captureThumbnail(stream: MediaStream): Promise<string | null> {
 }
 
 export async function beginScreenRecording(handlers: RecordingHandlers): Promise<ActiveRecorder> {
-  const stream = await navigator.mediaDevices.getDisplayMedia({
+  // Capture display video plus optional system/computer audio only — never microphone input.
+  const displayOptions = {
     video: { frameRate: { ideal: 30, max: 30 } },
-    audio: false,
-  });
+    audio: {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    },
+    systemAudio: "include",
+  } as DisplayMediaStreamOptions;
+  const stream = await navigator.mediaDevices.getDisplayMedia(displayOptions);
   const stopTracks = () => stream.getTracks().forEach((t) => t.stop());
 
-  let format = pickRecordingFormat();
+  const hasAudio = stream.getAudioTracks().length > 0;
+  let format: RecordingFormat;
   let recorder: MediaRecorder;
   try {
-    recorder = format.mimeType
-      ? new MediaRecorder(stream, {
-          mimeType: format.mimeType,
-          videoBitsPerSecond: 3_000_000,
-        })
-      : new MediaRecorder(stream);
+    ({ recorder, format } = createMediaRecorder(stream, hasAudio));
   } catch (err) {
-    if (format.extension === "mp4") {
-      const webmFallback = pickRecordingFormat(
-        (type) =>
-          type.startsWith("video/webm") &&
-          typeof MediaRecorder !== "undefined" &&
-          typeof MediaRecorder.isTypeSupported === "function" &&
-          MediaRecorder.isTypeSupported(type)
-      );
-      try {
-        format = webmFallback;
-        recorder = format.mimeType
-          ? new MediaRecorder(stream, {
-              mimeType: format.mimeType,
-              videoBitsPerSecond: 3_000_000,
-            })
-          : new MediaRecorder(stream);
-      } catch (fallbackErr) {
-        stopTracks();
-        throw fallbackErr;
-      }
-    } else {
-      stopTracks();
-      throw err;
-    }
+    stopTracks();
+    throw err;
   }
 
   let extension: "mp4" | "webm" = format.extension;
