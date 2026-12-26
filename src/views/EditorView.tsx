@@ -289,51 +289,62 @@ export function EditorView({
             <span>Home</span>
           </button>
 
-          <input
-            type="text"
-            value={draft.title}
-            onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
-            aria-label="Session title"
-            className="bg-transparent text-sm font-medium text-[var(--text-primary)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none w-[16rem] max-w-full truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-          />
+          <div className="inline-grid items-center min-w-[8rem] max-w-[18rem]">
+            <span
+              aria-hidden="true"
+              className="invisible overflow-hidden whitespace-pre col-start-1 row-start-1 text-sm font-medium px-2.5 py-1 border border-transparent"
+            >
+              {draft.title || "Session title"}
+            </span>
+            <input
+              type="text"
+              value={draft.title}
+              onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
+              aria-label="Session title"
+              className="col-start-1 row-start-1 w-full bg-transparent text-sm font-medium text-[var(--text-primary)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            />
+          </div>
 
+          {(draft.resolution || draft.frameRate != null) && (
+            <div className="inline-flex items-center gap-2 text-xs tabular-nums text-[var(--text-muted)] shrink-0">
+              {draft.resolution && <span>{draft.resolution}</span>}
+              {draft.frameRate != null && <span>{draft.frameRate} fps</span>}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
           <span className="text-xs text-[var(--text-muted)] shrink-0">
             {saveState === "saving" ? "Saving..." : "Saved"}
           </span>
 
-          {draft.resolution && (
-            <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
-              {draft.resolution}
-            </span>
-          )}
-        </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title="Settings"
+              aria-label="Settings"
+              className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <TriageIcon name="settings" size={15} />
+              <span>Settings</span>
+            </button>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Settings"
-            aria-label="Settings"
-            className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <TriageIcon name="settings" size={15} />
-            <span>Settings</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={draft.ranges.length === 0}
-            onClick={handleOpenPromptReady}
-            title={
-              draft.ranges.length === 0
-                ? "Pin at least one feedback range first"
-                : "Preview and copy plain-text AI prompt"
-            }
-            className="btn-primary h-8 px-3.5 disabled:opacity-40 disabled:cursor-not-allowed text-sm inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <TriageIcon name="message" size={15} />
-            <span>Prompt Ready</span>
-          </button>
+            <button
+              type="button"
+              disabled={draft.ranges.length === 0}
+              onClick={handleOpenPromptReady}
+              title={
+                draft.ranges.length === 0
+                  ? "Pin at least one feedback range first"
+                  : "Preview and copy plain-text AI prompt"
+              }
+              className="btn-primary h-8 px-3.5 disabled:opacity-40 disabled:cursor-not-allowed text-sm inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <TriageIcon name="message" size={15} />
+              <span>Prompt Ready</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -571,7 +582,7 @@ export function EditorView({
                   >
                     <div className="flex items-center justify-between gap-2 mb-2.5">
                       <div className="flex items-center gap-2 text-xs tabular-nums">
-                        <span className="font-medium text-[var(--text-primary)]">#{idx + 1}</span>
+                        <span className="font-medium text-[var(--text-primary)]">{idx + 1}</span>
                         <span className="text-[var(--text-secondary)]">
                           {formatTime(range.startMs, true)} – {formatTime(range.endMs, true)}
                         </span>

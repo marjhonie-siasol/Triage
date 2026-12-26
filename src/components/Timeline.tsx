@@ -140,7 +140,8 @@ export function Timeline({
                 onMouseLeave={() =>
                   setHoveredRangeId((prev) => (prev === range.id ? null : prev))
                 }
-                title={`#${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
+                title={`Feedback ${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
+                aria-label={`Feedback ${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
                 style={{ left: `${chipPct}%` }}
                 className={`absolute top-0.5 -translate-x-1/2 h-[1.125rem] px-1.5 rounded-[0.25rem] border text-[0.6875rem] leading-none tabular-nums inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                   isActive
@@ -150,7 +151,7 @@ export function Timeline({
                       : "z-15 bg-[var(--bg-raised)] border-[var(--border-seam)] text-[var(--text-secondary)] font-medium"
                 }`}
               >
-                #{idx + 1}
+                {idx + 1}
               </button>
 
               {/* Inline segment highlight directly on the horizontal rail */}
