@@ -156,7 +156,7 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
               onSelect={(resolution) => onChange({ ...settings, resolution })}
             />
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              1440p and 2160p recordings produce larger files
+              Applies to new recordings only — existing sessions keep their original resolution. 1440p and 2160p create larger files.
             </p>
           </div>
 

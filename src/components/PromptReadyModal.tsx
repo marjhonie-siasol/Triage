@@ -79,7 +79,7 @@ export function PromptReadyModal({ session, onClose }: PromptReadyModalProps) {
               Prompt Ready
             </h2>
             <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
-              {sortedRanges.length} {sortedRanges.length === 1 ? "note" : "notes"}
+              {sortedRanges.length} {sortedRanges.length === 1 ? "feedback" : "feedbacks"}
             </span>
           </div>
 
