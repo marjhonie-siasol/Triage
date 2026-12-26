@@ -99,7 +99,10 @@ export function RecordingPill() {
   const handleStop = () => {
     stoppingRef.current = true;
     setStopping(true);
-    void invoke("request_stop_recording");
+    void invoke("request_stop_recording").catch(() => {
+      stoppingRef.current = false;
+      setStopping(false);
+    });
   };
 
   const resolutionBadge = formatResolutionBadge(

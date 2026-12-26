@@ -477,13 +477,15 @@ mod native_border {
         RegisterClassW, SetWindowDisplayAffinity, ShowWindow, SW_SHOWNOACTIVATE, TranslateMessage,
         ULW_ALPHA, UnregisterClassW, UpdateLayeredWindow, WDA_EXCLUDEFROMCAPTURE, WM_APP,
         WM_MOUSEACTIVATE, WM_NCHITTEST, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
     };
 
     use super::{fill_band_bgra, BandSide, BezelSpec, EdgeRect};
 
     const WM_APP_BORDER_CMD: u32 = WM_APP + 1;
-    const BORDER_STYLE: u32 = WS_POPUP | WS_VISIBLE;
+    // Create hidden (`WS_POPUP` without `WS_VISIBLE`) so capture exclusion and the layered alpha
+    // surface are configured before `ShowWindow(hwnd, SW_SHOWNOACTIVATE)` reveals the band.
+    const BORDER_STYLE: u32 = WS_POPUP;
     const BORDER_EX_STYLE: u32 =
         WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
 
@@ -635,7 +637,8 @@ mod native_border {
         }
 
         let old_obj = SelectObject(mem_dc.0, hbmp as HGDIOBJ);
-        if old_obj.is_null() {
+        let hgdi_error = usize::MAX as HGDIOBJ;
+        if old_obj.is_null() || old_obj == hgdi_error {
             let err = GetLastError();
             let _ = DeleteObject(hbmp as _);
             return Err(format!("SelectObject failed (error {err})"));
@@ -736,7 +739,10 @@ mod native_border {
                 destroy_strips(strips);
                 return Err(err);
             }
+            // Reveal only after capture exclusion and the premultiplied alpha bitmap are ready,
+            // then re-assert WDA_EXCLUDEFROMCAPTURE so DWM preserves exclusion on visibility change.
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
         }
 
         Ok(())
