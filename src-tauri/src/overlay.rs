@@ -1,4 +1,16 @@
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition};
+
+/// Shared physical monitor bounds passed between native capture and recording overlays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+}
 
 /// Label of the statically pre-created floating recording pill window in `tauri.conf.json`.
 pub const PILL_LABEL: &str = "recording-pill";
@@ -59,30 +71,57 @@ pub fn pill_position(
     PhysicalPosition::new(x, y)
 }
 
-#[tauri::command]
-pub async fn start_recording_overlays(app: AppHandle) -> Result<(), String> {
-    close_recording_overlays(&app);
-
+fn resolve_fallback_monitor_bounds(app: &AppHandle) -> MonitorBounds {
     let monitor = app
         .get_webview_window("main")
         .and_then(|w| w.current_monitor().ok().flatten())
         .or_else(|| app.primary_monitor().ok().flatten());
 
-    let (pos, size, scale) = match monitor {
-        Some(m) => (*m.position(), *m.size(), m.scale_factor()),
-        None => (PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080), 1.0),
+    match monitor {
+        Some(m) => {
+            let pos = *m.position();
+            let size = *m.size();
+            MonitorBounds {
+                x: pos.x,
+                y: pos.y,
+                width: size.width,
+                height: size.height,
+                scale_factor: m.scale_factor(),
+            }
+        }
+        None => MonitorBounds {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+            scale_factor: 1.0,
+        },
+    }
+}
+
+/// Shows the native recording border and floating pill on the exact target monitor,
+/// then minimizes the main window cleanly.
+pub fn show_overlays_for_monitor(app: &AppHandle, bounds: MonitorBounds) -> Result<(), String> {
+    close_recording_overlays(app);
+
+    let scale = if bounds.scale_factor.is_finite() && bounds.scale_factor > 0.0 {
+        bounds.scale_factor
+    } else {
+        1.0
     };
+    let width = bounds.width.max(1);
+    let height = bounds.height.max(1);
 
     let thickness = (EDGE_THICKNESS * scale).round().max(1.0) as u32;
-    let rects = edge_rects(pos.x, pos.y, size.width, size.height, thickness);
+    let rects = edge_rects(bounds.x, bounds.y, width, height, thickness);
 
     if let Err(err) = native_border::show(rects) {
-        close_recording_overlays(&app);
+        close_recording_overlays(app);
         return Err(err);
     }
 
     if let Some(pill) = app.get_webview_window(PILL_LABEL) {
-        let pill_pos = pill_position(pos.x, pos.y, size.width, scale);
+        let pill_pos = pill_position(bounds.x, bounds.y, width, scale);
         let _ = pill.set_size(LogicalSize::new(PILL_WIDTH, PILL_HEIGHT));
         let _ = pill.set_position(pill_pos);
         if let Err(err) = pill.set_content_protected(true) {
@@ -90,17 +129,14 @@ pub async fn start_recording_overlays(app: AppHandle) -> Result<(), String> {
         }
         let _ = pill.set_always_on_top(true);
         if let Err(err) = pill.show() {
-            close_recording_overlays(&app);
+            close_recording_overlays(app);
             return Err(format!("Failed showing recording pill: {err}"));
         }
     } else {
-        close_recording_overlays(&app);
+        close_recording_overlays(app);
         return Err("Pre-created recording pill window is missing".to_string());
     }
 
-    // Minimize (not hide) so the recorder webview stays visible to WebView2 and keeps
-    // MediaRecorder running at full speed. Triage stays in the taskbar, so switching back
-    // shows the live recording screen with a Stop button.
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.minimize();
     }
@@ -108,16 +144,29 @@ pub async fn start_recording_overlays(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-pub async fn stop_recording_overlays(app: AppHandle) -> Result<(), String> {
-    close_recording_overlays(&app);
+/// Closes the recording overlays and restores/focuses the main window.
+pub fn hide_overlays_and_restore_main(app: &AppHandle) {
+    close_recording_overlays(app);
 
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.unminimize();
         let _ = main.show();
         let _ = main.set_focus();
     }
+}
 
+#[tauri::command]
+pub async fn start_recording_overlays(
+    app: AppHandle,
+    bounds: Option<MonitorBounds>,
+) -> Result<(), String> {
+    let target = bounds.unwrap_or_else(|| resolve_fallback_monitor_bounds(&app));
+    show_overlays_for_monitor(&app, target)
+}
+
+#[tauri::command]
+pub async fn stop_recording_overlays(app: AppHandle) -> Result<(), String> {
+    hide_overlays_and_restore_main(&app);
     Ok(())
 }
 

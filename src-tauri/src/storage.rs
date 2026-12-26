@@ -67,7 +67,7 @@ pub struct StartedRecording {
     pub video_path: String,
 }
 
-fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
         .app_data_dir()
@@ -164,7 +164,7 @@ pub(crate) fn resolve_contained_video_path(
     None
 }
 
-fn unique_session_id(root: &Path, base_id: &str) -> String {
+pub(crate) fn unique_session_id(root: &Path, base_id: &str) -> String {
     if !root.join(base_id).exists() {
         return base_id.to_string();
     }
@@ -196,7 +196,7 @@ fn session_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
     Ok(sessions_root(app)?.join(id))
 }
 
-fn write_json_atomic(path: &Path, data: &SessionData) -> Result<(), String> {
+pub(crate) fn write_json_atomic(path: &Path, data: &SessionData) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_string_pretty(data).map_err(|e| e.to_string())?;
     fs::write(&tmp, json).map_err(|e| format!("Failed writing temp session file: {e}"))?;
