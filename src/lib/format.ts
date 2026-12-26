@@ -24,3 +24,14 @@ export function formatBytes(bytes: number): string {
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
+
+export type SystemAudioStateLabel = "ON" | "OFF";
+export type SystemAudioLabel = "System audio ON" | "System audio OFF";
+
+export function formatSystemAudioState(enabled: boolean): SystemAudioStateLabel {
+  return enabled ? "ON" : "OFF";
+}
+
+export function formatSystemAudioLabel(enabled: boolean): SystemAudioLabel {
+  return `System audio ${formatSystemAudioState(enabled)}`;
+}
