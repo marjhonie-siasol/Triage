@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Triage",
+        "title": "Triage (Beta)",
         "width": 1320,
         "height": 840,
         "minWidth": 960,
