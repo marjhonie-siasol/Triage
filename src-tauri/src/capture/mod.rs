@@ -86,12 +86,8 @@ impl SourceKind {
 
 /// Validates requested capture frame rate (`30` or `60` fps only).
 pub fn validate_frame_rate(frame_rate: u32) -> Result<u32, String> {
-    match frame_rate {
-        30 | 60 => Ok(frame_rate),
-        other => Err(format!(
-            "Unsupported frameRate '{other}': expected 30 or 60"
-        )),
-    }
+    storage::validate_frame_rate(Some(frame_rate))?
+        .ok_or_else(|| "Unsupported frameRate: expected 30 or 60".to_string())
 }
 
 /// Enforces strictly non-decreasing byte telemetry reported to the UI and pill.
@@ -277,7 +273,13 @@ pub async fn start_native_recording(
     let now = Local::now();
     let base_id = now.format("%Y-%m-%d_%H-%M-%S").to_string();
     let session_id = storage::unique_session_id(&root, &base_id);
-    let video_path = storage::unique_video_path(&videos_dir, now, "mp4");
+    let video_path = storage::unique_video_path(
+        &videos_dir,
+        now,
+        Some(preset.as_str()),
+        Some(fps),
+        "mp4",
+    );
 
     let config = PipelineConfig {
         target: target.handle,
@@ -438,6 +440,9 @@ pub async fn stop_native_recording(
         }));
     }
 
+    let validated_resolution = storage::validate_recording_resolution(Some(preset.as_str()))?;
+    let validated_frame_rate = storage::validate_frame_rate(Some(frame_rate))?;
+
     let root = storage::sessions_root(&app)?;
     let dir = root.join(&session_id);
     if let Err(e) = fs::create_dir_all(&dir) {
@@ -461,7 +466,8 @@ pub async fn stop_native_recording(
         duration_ms: result.duration_ms.max(500),
         video_path: video_path.to_string_lossy().to_string(),
         thumb_path,
-        resolution: Some(preset.as_str().to_string()),
+        resolution: validated_resolution,
+        frame_rate: validated_frame_rate,
         ranges: Vec::new(),
     };
 
