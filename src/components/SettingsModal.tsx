@@ -189,7 +189,7 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
               }
             />
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              Applies to new recordings only — existing sessions keep their original frame rate. 60 fps is smoother; 30 fps creates smaller files.
+              Applies to new recordings only — 60 fps is smoother; 30 fps creates smaller files.
             </p>
           </div>
 
