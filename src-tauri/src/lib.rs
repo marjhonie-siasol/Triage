@@ -1,6 +1,7 @@
 mod capture;
 mod overlay;
 mod storage;
+mod updates;
 
 use capture::NativeCaptureState;
 use tauri::{Emitter, Manager, WindowEvent};
@@ -61,6 +62,7 @@ pub fn run() {
             storage::save_session,
             storage::delete_session,
             overlay::request_stop_recording,
+            updates::open_releases_page,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Triage");
