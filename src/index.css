@@ -17,6 +17,7 @@
   --border-seam: rgba(255, 255, 255, 0.065);
   --border-strong: rgba(255, 255, 255, 0.12);
   --border-focus: rgba(242, 242, 244, 0.32);
+  --border-on-overlay: rgba(255, 255, 255, 0.14);
 
   /* Text roles */
   --text-primary: #f2f2f4;
@@ -94,6 +95,7 @@
   --border-seam: rgba(20, 20, 22, 0.08);
   --border-strong: rgba(20, 20, 22, 0.14);
   --border-focus: rgba(20, 20, 22, 0.36);
+  --border-on-overlay: rgba(255, 255, 255, 0.16);
 
   /* Text roles */
   --text-primary: #141416;
@@ -340,4 +342,47 @@ textarea:focus-visible {
   height: 0.25rem;
   border-radius: 0.25rem;
   background: transparent;
+}
+
+/* Video click play/pause center HUD flash */
+@keyframes video-play-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.84);
+  }
+  22% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  60% {
+    opacity: 0.92;
+    transform: scale(1.03);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.1);
+  }
+}
+
+.video-play-flash {
+  animation: video-play-flash 480ms var(--ease-calm) forwards;
+  will-change: opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  @keyframes video-play-flash-reduced {
+    0% {
+      opacity: 0;
+    }
+    25% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+
+  .video-play-flash {
+    animation: video-play-flash-reduced 480ms var(--ease-calm) forwards;
+  }
 }

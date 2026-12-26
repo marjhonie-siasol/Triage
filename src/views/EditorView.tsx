@@ -6,6 +6,11 @@ import type {
   SessionData,
 } from "../types/session";
 import { clamp, formatTime } from "../lib/format";
+import {
+  formatSessionMetaItems,
+  nextPlayFlash,
+  type PlayFlashState,
+} from "../lib/editor";
 import { Timeline } from "../components/Timeline";
 import { PromptReadyModal } from "../components/PromptReadyModal";
 import { TriageIcon } from "../components/TriageIcon";
@@ -72,11 +77,14 @@ export function EditorView({
   const [muted, setMuted] = useState<boolean>(initialAudio.muted);
   const [pendingStartMs, setPendingStartMs] = useState<number | null>(null);
   const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
+  const [playFlash, setPlayFlash] = useState<PlayFlashState | null>(null);
   const [showPromptModal, setShowPromptModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const playFlashIdRef = useRef<number>(0);
+  const playFlashTimerRef = useRef<number | null>(null);
   const lastNonZeroVolumeRef = useRef<number>(initialAudio.volume > 0 ? initialAudio.volume : 1);
 
   const effectiveVolume = muted ? 0 : volume;
@@ -85,6 +93,15 @@ export function EditorView({
 
   const videoUrl = useMemo(() => convertFileSrc(draft.videoPath), [draft.videoPath]);
   const selectedRange = draft.ranges.find((r) => r.id === selectedRangeId) ?? null;
+  const sessionMetaItems = useMemo(
+    () =>
+      formatSessionMetaItems({
+        resolution: draft.resolution,
+        frameRate: draft.frameRate,
+        systemAudio: draft.systemAudio,
+      }),
+    [draft.resolution, draft.frameRate, draft.systemAudio]
+  );
 
   // Debounced auto-save to local session.json
   const commitDraft = (updater: (prev: SessionData) => SessionData) => {
@@ -107,6 +124,7 @@ export function EditorView({
   useEffect(() => {
     return () => {
       if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      if (playFlashTimerRef.current !== null) window.clearTimeout(playFlashTimerRef.current);
     };
   }, []);
 
@@ -159,6 +177,31 @@ export function EditorView({
     } else {
       v.pause();
     }
+  };
+
+  const clearPlayFlash = (flashId: number) => {
+    if (playFlashTimerRef.current !== null) {
+      window.clearTimeout(playFlashTimerRef.current);
+      playFlashTimerRef.current = null;
+    }
+    setPlayFlash((current) => (current?.id === flashId ? null : current));
+  };
+
+  const handleVideoClick = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    const willPlay = v.paused || v.ended;
+    togglePlay();
+    const next = nextPlayFlash(playFlashIdRef.current, willPlay);
+    playFlashIdRef.current = next.id;
+    setPlayFlash(next);
+    if (playFlashTimerRef.current !== null) {
+      window.clearTimeout(playFlashTimerRef.current);
+    }
+    playFlashTimerRef.current = window.setTimeout(() => {
+      playFlashTimerRef.current = null;
+      setPlayFlash((current) => (current?.id === next.id ? null : current));
+    }, 560);
   };
 
   const createRange = (startMs: number, endMs: number) => {
@@ -278,75 +321,84 @@ export function EditorView({
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Open Studio Header */}
-      <header className="min-h-14 px-5 py-2 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <TriageIcon name="arrow-left" size={15} />
-            <span>Home</span>
-          </button>
-
-          <div className="inline-grid items-center min-w-[8rem] max-w-[18rem]">
-            <span
-              aria-hidden="true"
-              className="invisible overflow-hidden whitespace-pre col-start-1 row-start-1 text-sm font-medium px-2.5 py-1 border border-transparent"
+      <header className="min-h-14 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex flex-wrap items-center shrink-0">
+        {/* Main video header column: Back + Title + metadata on left, Saved/Saving... at right edge */}
+        <div className="flex-1 min-w-[18rem] px-5 py-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <div className="flex items-center flex-wrap gap-x-3 gap-y-1.5 min-w-0">
+            <button
+              type="button"
+              onClick={onBack}
+              className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
-              {draft.title || "Session title"}
-            </span>
-            <input
-              type="text"
-              size={1}
-              value={draft.title}
-              placeholder="Session title"
-              onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
-              aria-label="Session title"
-              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            />
+              <TriageIcon name="arrow-left" size={15} />
+              <span>Home</span>
+            </button>
+
+            <div className="inline-grid items-center min-w-[6rem] max-w-[18rem]">
+              <span
+                aria-hidden="true"
+                className="invisible overflow-hidden whitespace-pre col-start-1 row-start-1 text-sm font-medium px-2.5 py-1 border border-transparent"
+              >
+                {draft.title || "Session title"}
+              </span>
+              <input
+                type="text"
+                size={1}
+                value={draft.title}
+                placeholder="Session title"
+                onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
+                aria-label="Session title"
+                className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              />
+            </div>
+
+            {sessionMetaItems.length > 0 && (
+              <div className="inline-flex items-center flex-wrap gap-x-2.5 gap-y-0.5 text-xs tabular-nums text-[var(--text-muted)] shrink-0">
+                {sessionMetaItems.map((item) => (
+                  <span key={item} className="whitespace-nowrap">
+                    {item}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
-          {(draft.resolution || draft.frameRate != null) && (
-            <div className="inline-flex items-center gap-2 text-xs tabular-nums text-[var(--text-muted)] shrink-0">
-              {draft.resolution && <span>{draft.resolution}</span>}
-              {draft.frameRate != null && <span>{draft.frameRate} fps</span>}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <span className="text-xs text-[var(--text-muted)] shrink-0">
+          <span
+            role="status"
+            aria-live="polite"
+            className="ml-auto text-xs text-[var(--text-muted)] whitespace-nowrap shrink-0"
+          >
             {saveState === "saving" ? "Saving..." : "Saved"}
           </span>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              title="Settings"
-              aria-label="Settings"
-              className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <TriageIcon name="settings" size={15} />
-              <span>Settings</span>
-            </button>
+        {/* Right header column aligned over the Feedback sidebar */}
+        <div className="w-[22rem] min-w-fit max-w-full ml-auto px-5 py-2 flex items-center justify-end gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="Settings"
+            aria-label="Settings"
+            className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="settings" size={15} />
+            <span>Settings</span>
+          </button>
 
-            <button
-              type="button"
-              disabled={draft.ranges.length === 0}
-              onClick={handleOpenPromptReady}
-              title={
-                draft.ranges.length === 0
-                  ? "Pin at least one feedback range first"
-                  : "Preview and copy plain-text AI prompt"
-              }
-              className="btn-primary h-8 px-3.5 disabled:opacity-40 disabled:cursor-not-allowed text-sm inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <TriageIcon name="message" size={15} />
-              <span>Prompt Ready</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={draft.ranges.length === 0}
+            onClick={handleOpenPromptReady}
+            title={
+              draft.ranges.length === 0
+                ? "Pin at least one feedback range first"
+                : "Preview and copy plain-text AI prompt"
+            }
+            className="btn-primary h-8 px-3.5 disabled:opacity-40 disabled:cursor-not-allowed text-sm inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <TriageIcon name="message" size={15} />
+            <span>Prompt Ready</span>
+          </button>
         </div>
       </header>
 
@@ -382,9 +434,25 @@ export function EditorView({
                 onTimeUpdate={handleTimeUpdate}
                 onPlay={() => setIsPlaying(true)}
                 onPause={() => setIsPlaying(false)}
-                onClick={togglePlay}
+                onClick={handleVideoClick}
                 className="max-w-full max-h-full block cursor-pointer"
               />
+              {playFlash && (
+                <div
+                  key={playFlash.id}
+                  aria-hidden="true"
+                  onAnimationEnd={() => clearPlayFlash(playFlash.id)}
+                  className="video-play-flash pointer-events-none select-none absolute inset-0 flex items-center justify-center"
+                >
+                  <div className="w-14 h-14 rounded-full bg-[var(--bg-overlay-chip)] text-[var(--text-on-overlay)] border border-[var(--border-on-overlay)] shadow-[var(--shadow-floating)] flex items-center justify-center">
+                    <TriageIcon
+                      name={playFlash.icon}
+                      size={24}
+                      className={playFlash.icon === "play" ? "translate-x-[0.0625rem]" : undefined}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
