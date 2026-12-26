@@ -30,6 +30,8 @@ pub struct SessionData {
     pub resolution: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_rate: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_audio: Option<bool>,
     #[serde(default)]
     pub ranges: Vec<FeedbackRange>,
 }
@@ -473,6 +475,7 @@ mod tests {
             thumb_path: None,
             resolution: resolution.map(str::to_string),
             frame_rate,
+            system_audio: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&dir.join("session.json"), &session).expect("write session.json");
@@ -714,6 +717,7 @@ mod tests {
             thumb_path: None,
             resolution: None,
             frame_rate: None,
+            system_audio: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&malicious_dir.join("session.json"), &tampered_session)
@@ -820,6 +824,7 @@ mod tests {
         assert_eq!(session.duration_ms, 145_000);
         assert_eq!(session.resolution, None);
         assert_eq!(session.frame_rate, None);
+        assert_eq!(session.system_audio, None);
         assert_eq!(session.ranges.len(), 1);
         assert_eq!(session.ranges[0].id, "range-1");
         assert_eq!(session.ranges[0].start_ms, 82_000);
@@ -836,13 +841,16 @@ mod tests {
         assert!(!serialized.contains("lastExportDir"));
         assert!(!serialized.contains("resolution"));
         assert!(!serialized.contains("frameRate"));
+        assert!(!serialized.contains("systemAudio"));
 
         let mut with_meta = session;
         with_meta.resolution = Some("1440p".to_string());
         with_meta.frame_rate = Some(60);
-        let value = serde_json::to_value(&with_meta).expect("serialize session with frameRate");
+        with_meta.system_audio = Some(true);
+        let value = serde_json::to_value(&with_meta).expect("serialize session with metadata");
         assert_eq!(value["resolution"], "1440p");
         assert_eq!(value["frameRate"], 60);
+        assert_eq!(value["systemAudio"], true);
     }
 
     #[test]
@@ -867,6 +875,7 @@ mod tests {
             thumb_path: Some(thumb_path.to_string_lossy().to_string()),
             resolution: None,
             frame_rate: None,
+            system_audio: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&session_dir.join("session.json"), &legacy_session)
@@ -934,6 +943,7 @@ mod tests {
             thumb_path: None,
             resolution: None,
             frame_rate: None,
+            system_audio: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&fallback_dir.join("session.json"), &fallback_session)
@@ -954,6 +964,7 @@ mod tests {
             thumb_path: None,
             resolution: None,
             frame_rate: None,
+            system_audio: None,
             ranges: Vec::new(),
         };
         write_json_atomic(&active_dir.join("session.json"), &active_session)
@@ -1029,6 +1040,7 @@ mod tests {
             thumb_path: None,
             resolution: Some("1440p".to_string()),
             frame_rate: Some(60),
+            system_audio: Some(true),
             ranges: Vec::new(),
         };
         save_session_in(env.sessions_root(), &valid).expect("valid save_session");
@@ -1041,6 +1053,7 @@ mod tests {
         .expect("read saved session.json");
         let saved: SessionData = serde_json::from_str(&saved_raw).expect("parse saved session");
         assert_eq!(saved.frame_rate, Some(60));
+        assert_eq!(saved.system_audio, Some(true));
 
         let mut invalid_fps = valid.clone();
         invalid_fps.id = "2026-12-27_03-28-30".to_string();
@@ -1065,5 +1078,63 @@ mod tests {
             !env.sessions_root().join("2026-12-27_03-28-31").exists(),
             "rejected save_session with invalid resolution must not create session dir"
         );
+    }
+
+    #[test]
+    fn session_system_audio_round_trips_and_deserializes_none_for_legacy_json() {
+        let env = TempStorageEnv::new("system_audio");
+        let dt = local_dt(2026, 12, 27, 4, 15, 0);
+
+        for (suffix, flag) in [("audio-on", true), ("audio-off", false)] {
+            let id = format!("2026-12-27_04-15-00-{suffix}");
+            let session = SessionData {
+                id: id.clone(),
+                title: format!("Session {suffix}"),
+                created_at: dt.to_rfc3339(),
+                duration_ms: 5_000,
+                video_path: env
+                    .videos_dir()
+                    .join(format!("triage_{suffix}.mp4"))
+                    .to_string_lossy()
+                    .to_string(),
+                thumb_path: None,
+                resolution: Some("1080p".to_string()),
+                frame_rate: Some(60),
+                system_audio: Some(flag),
+                ranges: Vec::new(),
+            };
+            save_session_in(env.sessions_root(), &session).expect("save session with systemAudio");
+
+            let raw = fs::read_to_string(env.sessions_root().join(&id).join("session.json"))
+                .expect("read persisted session.json");
+            let json: serde_json::Value =
+                serde_json::from_str(&raw).expect("parse persisted session json");
+            assert_eq!(json["systemAudio"], serde_json::Value::Bool(flag));
+
+            let decoded: SessionData =
+                serde_json::from_str(&raw).expect("round-trip SessionData");
+            assert_eq!(decoded.system_audio, Some(flag));
+        }
+
+        // Legacy session.json without `systemAudio` deserializes cleanly as `None` and omits the key on re-save.
+        let legacy_raw = r#"{
+            "id": "2026-12-26_20-00-00",
+            "title": "Legacy Session",
+            "createdAt": "2026-12-26T20:00:00+00:00",
+            "durationMs": 8000,
+            "videoPath": "/recordings/legacy.mp4",
+            "thumbPath": null,
+            "resolution": "1440p",
+            "frameRate": 30,
+            "ranges": []
+        }"#;
+        let legacy: SessionData =
+            serde_json::from_str(legacy_raw).expect("deserialize legacy session without systemAudio");
+        assert_eq!(legacy.system_audio, None);
+        assert_eq!(legacy.resolution.as_deref(), Some("1440p"));
+        assert_eq!(legacy.frame_rate, Some(30));
+
+        let reserialized = serde_json::to_value(&legacy).expect("reserialize legacy session");
+        assert!(reserialized.get("systemAudio").is_none());
     }
 }

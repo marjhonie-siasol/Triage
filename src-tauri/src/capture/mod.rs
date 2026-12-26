@@ -129,6 +129,7 @@ struct ActiveNativeSession {
     video_path: PathBuf,
     resolution: ResolutionPreset,
     frame_rate: u32,
+    system_audio: bool,
     pipeline: CapturePipelineHandle,
 }
 
@@ -328,6 +329,7 @@ pub async fn start_native_recording(
                 video_path,
                 resolution: preset,
                 frame_rate: fps,
+                system_audio,
                 pipeline,
             });
             None
@@ -401,13 +403,14 @@ pub async fn stop_native_recording(
             session.video_path,
             session.resolution,
             session.frame_rate,
+            session.system_audio,
             res,
         )
     })
     .await
     .map_err(|e| format!("Failed finalizing native recording: {e}"))?;
 
-    let (session_id, video_path, preset, frame_rate, result) = finished;
+    let (session_id, video_path, preset, frame_rate, system_audio, result) = finished;
 
     let _ = app.emit(
         "triage://recording-status",
@@ -468,6 +471,7 @@ pub async fn stop_native_recording(
         thumb_path,
         resolution: validated_resolution,
         frame_rate: validated_frame_rate,
+        system_audio: Some(system_audio),
         ranges: Vec::new(),
     };
 
