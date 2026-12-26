@@ -298,10 +298,12 @@ export function EditorView({
             </span>
             <input
               type="text"
+              size={1}
               value={draft.title}
+              placeholder="Session title"
               onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
               aria-label="Session title"
-              className="col-start-1 row-start-1 w-full bg-transparent text-sm font-medium text-[var(--text-primary)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-muted)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
             />
           </div>
 
