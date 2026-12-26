@@ -39,7 +39,6 @@ export function HomeView({
   onOpenSettings,
 }: HomeViewProps) {
   const [folderError, setFolderError] = useState<string | null>(null);
-  const totalNotes = sessions.reduce((sum, s) => sum + s.ranges.length, 0);
   const displayError = error ?? folderError;
 
   const handleOpenVideosFolder = async () => {
@@ -55,39 +54,7 @@ export function HomeView({
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Open Header */}
       <header className="min-h-14 px-6 py-2.5 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <img
-            src="/logo.svg"
-            alt="Triage"
-            className="w-[1.625rem] h-[1.625rem] rounded-[0.375rem] shrink-0"
-          />
-          <span className="text-base font-medium tracking-[-0.01em] text-[var(--text-primary)]">
-            Triage
-          </span>
-        </div>
-
         <div className="flex items-center flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void handleOpenVideosFolder()}
-            title="Open Videos\Triage\Sessions folder"
-            className="btn-ghost h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
-          >
-            <TriageIcon name="folder" size={16} />
-            <span>Videos folder</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Settings"
-            aria-label="Settings"
-            className="btn-ghost h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
-          >
-            <TriageIcon name="settings" size={16} />
-            <span>Settings</span>
-          </button>
-
           <button
             type="button"
             disabled={isStarting}
@@ -97,7 +64,28 @@ export function HomeView({
             <TriageIcon name="record" size={15} className="text-[var(--accent-coral)]" />
             <span>{isStarting ? "Choose screen..." : "New recording"}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => void handleOpenVideosFolder()}
+            title="Open Videos\Triage\Sessions folder"
+            className="btn-ghost h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
+          >
+            <TriageIcon name="folder" size={16} />
+            <span>Videos folder</span>
+          </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          title="Settings"
+          aria-label="Settings"
+          className="btn-ghost h-9 px-3 text-sm inline-flex items-center gap-2 cursor-pointer"
+        >
+          <TriageIcon name="settings" size={16} />
+          <span>Settings</span>
+        </button>
       </header>
 
       {/* Main Content */}
@@ -152,7 +140,7 @@ export function HomeView({
                 Capture bugs, pin moments, copy a prompt
               </h1>
 
-              <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-xl mb-8">
+              <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-xl">
                 Record any screen or window locally as MP4 with optional system audio when{" "}
                 <span className="font-medium text-[var(--text-primary)]">Share system audio</span>{" "}
                 is checked (never your microphone). Sessions save directly to{" "}
@@ -163,28 +151,7 @@ export function HomeView({
                 or Codex.
               </p>
 
-              <div className="flex items-center flex-wrap gap-3">
-                <button
-                  type="button"
-                  disabled={isStarting}
-                  onClick={onStartRecording}
-                  className="btn-primary h-10 px-5 disabled:opacity-50 text-sm inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <TriageIcon name="record" size={15} className="text-[var(--accent-coral)]" />
-                  <span>{isStarting ? "Choose screen..." : "Start first recording"}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void handleOpenVideosFolder()}
-                  className="btn-ghost h-10 px-4 text-sm inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <TriageIcon name="folder" size={16} />
-                  <span>Open videos folder</span>
-                </button>
-              </div>
-
-              <div className="mt-14 pt-8 border-t border-[var(--border-seam)] grid grid-cols-1 sm:grid-cols-3 gap-8">
+              <div className="mt-10 pt-8 border-t border-[var(--border-seam)] grid grid-cols-1 sm:grid-cols-3 gap-8">
                 <div>
                   <div className="text-xs tabular-nums text-[var(--text-muted)] mb-2">01</div>
                   <div className="text-sm font-medium text-[var(--text-primary)] mb-1.5">
@@ -220,19 +187,7 @@ export function HomeView({
             </div>
           ) : (
             <>
-              <div className="flex items-baseline justify-between gap-4 mb-6">
-                <h1 className="text-lg font-medium text-[var(--text-primary)]">Recordings</h1>
-                <div className="flex items-center gap-4 text-xs tabular-nums text-[var(--text-muted)]">
-                  <span>
-                    {sessions.length} {sessions.length === 1 ? "session" : "sessions"}
-                  </span>
-                  {totalNotes > 0 && (
-                    <span>
-                      {totalNotes} {totalNotes === 1 ? "note" : "notes"}
-                    </span>
-                  )}
-                </div>
-              </div>
+              <h1 className="text-lg font-medium text-[var(--text-primary)] mb-6">Recordings</h1>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                 {sessions.map((session) => (
@@ -266,8 +221,9 @@ export function HomeView({
                         <div className="mt-1.5 flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
                           <span>{formatDate(session.createdAt)}</span>
                           <span className="tabular-nums text-[var(--text-muted)]">
-                            {session.ranges.length}{" "}
-                            {session.ranges.length === 1 ? "note" : "notes"}
+                            {session.ranges.length === 1
+                              ? "1 feedback"
+                              : `${session.ranges.length} feedbacks`}
                           </span>
                           {session.resolution && (
                             <span className="tabular-nums text-[var(--text-muted)]">
@@ -301,10 +257,7 @@ export function HomeView({
       {/* Quiet Footer */}
       <footer className="min-h-10 px-6 py-2 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex items-center justify-between gap-4 text-xs text-[var(--text-muted)] shrink-0">
         <span className="tabular-nums">Triage v{pkg.version}</span>
-        <div className="flex items-center gap-4 tabular-nums">
-          <span>{recordingResolution}</span>
-          <span>Local only</span>
-        </div>
+        <span className="tabular-nums">{recordingResolution} Resolution</span>
       </footer>
     </div>
   );
