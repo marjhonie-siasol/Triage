@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tauri::{AppHandle, Manager};
 
 use crate::capture::NativeCaptureState;
@@ -369,37 +368,6 @@ pub fn list_sessions(
     let videos_dir = videos_sessions_dir(&app)?;
     let active_id = capture_state.active_session_id();
     list_sessions_in(&root, &videos_dir, active_id.as_deref())
-}
-
-#[tauri::command]
-pub fn open_videos_folder(app: AppHandle) -> Result<String, String> {
-    let dir = videos_sessions_dir(&app)?;
-
-    #[cfg(target_os = "windows")]
-    {
-        Command::new("explorer")
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open")
-            .arg(&dir)
-            .spawn()
-            .map_err(|e| format!("Failed to open videos folder: {e}"))?;
-    }
-
-    Ok(dir.to_string_lossy().to_string())
 }
 
 fn save_session_in(sessions_root: &Path, session: &SessionData) -> Result<(), String> {

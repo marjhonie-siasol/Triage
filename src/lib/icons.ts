@@ -5,7 +5,6 @@ export const TRIAGE_ICON_NAMES = [
   "check",
   "copy",
   "film",
-  "folder",
   "message",
   "monitor",
   "pause",

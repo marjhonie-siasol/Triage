@@ -60,7 +60,6 @@ pub fn run() {
             storage::list_sessions,
             storage::save_session,
             storage::delete_session,
-            storage::open_videos_folder,
             overlay::request_stop_recording,
         ])
         .run(tauri::generate_context!())
