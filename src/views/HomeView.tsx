@@ -2,13 +2,14 @@ import { useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { TriageIcon } from "../components/TriageIcon";
 import type { SessionData } from "../types/session";
-import type { RecordingResolution } from "../lib/settings";
+import type { FrameRate, RecordingResolution } from "../lib/settings";
 import { formatTime } from "../lib/format";
 import pkg from "../../package.json";
 
 interface HomeViewProps {
   sessions: SessionData[];
   recordingResolution: RecordingResolution;
+  frameRate: FrameRate;
   isStarting: boolean;
   error: string | null;
   onStartRecording: () => void;
@@ -31,6 +32,7 @@ function formatDate(iso: string): string {
 export function HomeView({
   sessions,
   recordingResolution,
+  frameRate,
   isStarting,
   error,
   onStartRecording,
@@ -62,7 +64,7 @@ export function HomeView({
             className="btn-primary h-9 px-4 disabled:opacity-50 text-sm inline-flex items-center gap-2 cursor-pointer"
           >
             <TriageIcon name="record" size={15} className="text-[var(--accent-coral)]" />
-            <span>{isStarting ? "Choose screen..." : "New recording"}</span>
+            <span>{isStarting ? "Starting..." : "New recording"}</span>
           </button>
 
           <button
@@ -91,32 +93,6 @@ export function HomeView({
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto px-6 py-8">
         <div className="max-w-6xl mx-auto">
-          {isStarting && (
-            <div className="mb-6 px-5 py-4 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-seam)] shadow-[var(--shadow-surface)] text-sm leading-relaxed text-[var(--text-secondary)] flex items-start gap-3">
-              <TriageIcon
-                name="record"
-                size={16}
-                className="text-[var(--accent-coral)] mt-0.5 shrink-0"
-              />
-              <div>
-                <span className="font-medium text-[var(--text-primary)]">
-                  Local recording setup:{" "}
-                </span>
-                Choose a screen or window in the system picker. Check{" "}
-                <span className="font-medium text-[var(--text-primary)]">
-                  &ldquo;Share system audio&rdquo;
-                </span>{" "}
-                to capture computer audio without using your microphone. Triage saves an MP4 video
-                (WebM fallback) directly to{" "}
-                <span className="font-mono text-xs text-[var(--text-primary)]">
-                  Videos\Triage\Sessions
-                </span>{" "}
-                and opens it in the editor as soon as you click{" "}
-                <span className="font-medium text-[var(--text-primary)]">Stop</span>.
-              </div>
-            </div>
-          )}
-
           {displayError && (
             <div className="mb-6 px-5 py-3.5 rounded-xl bg-[var(--accent-coral-soft)] border border-[var(--accent-coral-border)] text-sm text-[var(--text-primary)] flex items-start gap-3">
               <TriageIcon
@@ -141,9 +117,8 @@ export function HomeView({
               </h1>
 
               <p className="text-sm leading-relaxed text-[var(--text-secondary)] max-w-xl">
-                Record any screen or window locally as MP4 with optional system audio when{" "}
-                <span className="font-medium text-[var(--text-primary)]">Share system audio</span>{" "}
-                is checked (never your microphone). Sessions save directly to{" "}
+                Record any screen or window locally as H.264 MP4 with computer audio enabled by
+                default (never your microphone). Sessions save directly to{" "}
                 <span className="font-mono text-xs text-[var(--text-primary)]">
                   Videos\Triage\Sessions
                 </span>{" "}
@@ -158,8 +133,8 @@ export function HomeView({
                     Record locally
                   </div>
                   <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                    Capture any screen or window as MP4 with optional system audio and a floating
-                    Stop pill.
+                    Choose a screen or window, record locally as MP4, and stop anytime from the
+                    floating pill.
                   </p>
                 </div>
 
@@ -257,7 +232,10 @@ export function HomeView({
       {/* Quiet Footer */}
       <footer className="min-h-10 px-6 py-2 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex items-center justify-between gap-4 text-xs text-[var(--text-muted)] shrink-0">
         <span className="tabular-nums">Triage v{pkg.version}</span>
-        <span className="tabular-nums">{recordingResolution} Resolution</span>
+        <div className="flex items-center gap-4 tabular-nums">
+          <span>{recordingResolution}</span>
+          <span>{frameRate} fps</span>
+        </div>
       </footer>
     </div>
   );

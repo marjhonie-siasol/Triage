@@ -10,7 +10,7 @@
 
 ## What It Does
 
-1. **Record locally (with optional system audio)** — Start a local screen or window recording (`1080p` default, or `1440p` / `2160p` in Settings) with a click-through 4-edge coral screen border and floating Stop pill (both excluded from the recorded video). Check **"Share system audio"** in the picker to capture computer/system audio — Triage never accesses or records your microphone. Nothing is shared or uploaded; clicking **Stop** on the floating pill (or in the Triage window) saves an `.mp4` recording (`.webm` fallback if MP4 capture is unavailable) directly to `Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4` and opens it in the Editor.
+1. **Record locally with a native Windows capture engine** — Click **New recording** to open Triage's native **Screens** and **Windows** picker (no browser prompt and no browser "Stop sharing" bar). Triage captures via Windows Graphics Capture (WGC) and encodes H.264/AAC `.mp4` via Media Foundation (`GPU` hardware encoding first with automatic `CPU` software fallback) at exact **`1080p`** (default), **`1440p`**, or **`2160p`** dimensions with aspect-ratio-preserving scaling and steady **`30 fps`** / **`60 fps`** frame pacing. Computer/system audio is captured via WASAPI loopback by default (toggleable in Settings; Triage never accesses or records your microphone). While recording, a dynamic 4-side + corner faded coral bezel glow and a floating Stop pill (both excluded from capture via `WDA_EXCLUDEFROMCAPTURE`) appear on the exact recorded monitor with live timer, monotonic file size, and active resolution badge. Clicking **Stop** saves the `.mp4` directly to `Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4` and opens it in the Editor.
 2. **Pin `[start, end]` on the slim rail & write feedback** — Review the recording in an open, calm `Google Sans Flex` timeline editor supporting Dark and Light themes, playback speed, loop, and mute/volume controls (`0%`–`100%`, persisted across sessions). Pinned `[start, end]` ranges (`I` / `O`) highlight directly on the slim horizontal scrub rail with draggable start/end edge ticks and compact `#1` / `#2` chips above each segment; attach notes and optional tags (`Bug` / `UI` / `Behavior`).
 3. **Click Prompt Ready & Copy** — Click **Prompt Ready** to preview the structured plain-text prompt (local recording path, duration, saved recording resolution when present, and chronologically sorted timestamped notes), then click **Copy** and paste directly into **Claude Code**, **Antigravity**, or **Codex**.
 
@@ -18,9 +18,11 @@
 
 Open **Settings** from the gear button in either the **Home** or **Editor** header (changes apply immediately and stay synced across windows):
 
-- **Recording Resolution:** Choose **`1080p`** (default, 4 Mbps), **`1440p`** (7 Mbps), or **`2160p`** (12 Mbps). Each recording's resolution is saved onto its session metadata and automatically included in the **Prompt Ready** output.
-- **Appearance (Theme):** Switch cleanly between **Dark** (default) and **Light** themes built on calm, open `Google Sans Flex` surfaces and accessible contrast tokens.
-- **Interface Size (UI Size):** Choose **Small** (default), **Medium**, or **Large** for crisp `rem`-based layout, typography, and icon scaling.
+- **Recording resolution:** Choose **`1080p`** (default, `1920×1080`, 4 Mbps), **`1440p`** (`2560×1440`, 7 Mbps), or **`2160p`** (`3840×2160`, 12 Mbps). Applies to new recordings only; output scales cleanly to the selected size, and each session's resolution is saved onto its metadata and included in **Prompt Ready**.
+- **Frame rate:** Choose **`30 fps`** or **`60 fps`** (default) with steady constant-frame-rate pacing even on static screens.
+- **System audio:** Choose **`On`** (default) or **`Off`** to capture computer and app audio via WASAPI loopback only (never your microphone).
+- **Theme:** Switch cleanly between **Dark** (default) and **Light** themes built on calm, open `Google Sans Flex` surfaces and accessible contrast tokens.
+- **UI size:** Choose **Small** (default), **Medium**, or **Large** for crisp `rem`-based layout, typography, and icon scaling.
 
 ## Download
 
@@ -28,18 +30,18 @@ Download the latest standalone Windows installer (`.exe` / `.msi`) from [GitHub 
 
 ## Where Recordings Are Saved
 
-- **Visible video files:** Saved directly under your Videos folder in `Videos\Triage\Sessions\` as `triage_MM-DD-YYYY_hh-mm-ssAM.mp4` / `triage_MM-DD-YYYY_hh-mm-ssPM.mp4` (`.mp4` primary, `.webm` fallback, with collision suffixing when multiple sessions start in the same second). Click **Videos folder** in the Home top bar to open it directly.
-- **Separate internal metadata:** Session metadata (`session.json`) and preview thumbnails (`thumb.png`) stay in Triage's internal app-data directory so `Videos\Triage\Sessions\` stays clean and contains only playable videos.
+- **Visible video files:** Saved directly under your Videos folder in `Videos\Triage\Sessions\` as `triage_MM-DD-YYYY_hh-mm-ssAM.mp4` / `triage_MM-DD-YYYY_hh-mm-ssPM.mp4` (with collision suffixing when multiple sessions start in the same second). Click **Videos folder** in the Home top bar to open it directly.
+- **Separate internal metadata:** Session metadata (`session.json`) and native preview thumbnails (`thumb.png`) stay in Triage's internal app-data directory so `Videos\Triage\Sessions\` stays clean and contains only playable videos.
 - **Auto-migration & synced deletion:** Older recordings previously stored inside app data are automatically moved into `Videos\Triage\Sessions\` on startup (preserving their original `.webm` or `.mp4` extension), and deleting a recording in Triage deletes both its video file and internal metadata.
 
 ## How AI Coding Agents Inspect Recordings
 
-- **Video-capable agents (such as Antigravity)** can read the local `.mp4` (or `.webm`) recording directly using the exact `[start – end]` timestamps in the copied prompt.
+- **Video-capable agents (such as Antigravity)** can read the local `.mp4` recording directly using the exact `[start – end]` timestamps in the copied prompt.
 - **Terminal agents (such as Claude Code or Codex)** that cannot read the video natively can use `ffmpeg` (when available on your `PATH`) to extract frames from those exact `[start – end]` timestamps.
 
 ## Stack
 
-- **Desktop & Native OS:** Rust + Tauri v2
+- **Desktop & Native Capture:** Rust, Tauri v2, Windows Graphics Capture (WGC), Media Foundation (`IMFSinkWriter`), WASAPI Loopback, Win32 Layered Windows
 - **UI & Timeline Editor:** React 19, TypeScript, Vite, Tailwind CSS
 
 ## Development

@@ -3,13 +3,11 @@ mod overlay;
 mod storage;
 
 use capture::NativeCaptureState;
-use storage::RecorderState;
 use tauri::{Emitter, Manager, WindowEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(RecorderState::default())
         .manage(NativeCaptureState::default())
         .on_window_event(|window, event| {
             let app = window.app_handle();
@@ -59,16 +57,10 @@ pub fn run() {
             capture::list_capture_sources,
             capture::start_native_recording,
             capture::stop_native_recording,
-            storage::start_session_recording,
-            storage::append_recording_chunk,
-            storage::finish_session_recording,
-            storage::abort_session_recording,
             storage::list_sessions,
             storage::save_session,
             storage::delete_session,
             storage::open_videos_folder,
-            overlay::start_recording_overlays,
-            overlay::stop_recording_overlays,
             overlay::request_stop_recording,
         ])
         .run(tauri::generate_context!())

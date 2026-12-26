@@ -4,7 +4,9 @@ import {
   applySettingsToDocument,
   DEFAULT_SETTINGS,
   emitSettingsChanged,
+  FRAME_RATES,
   getResolutionSpec,
+  isFrameRate,
   loadSettings,
   RESOLUTION_SPECS,
   sanitizeSettings,
@@ -25,12 +27,23 @@ class MemoryStorage implements Pick<Storage, "getItem" | "setItem"> {
   }
 }
 
-test("DEFAULT_SETTINGS has exact required defaults", () => {
+test("DEFAULT_SETTINGS has exact required defaults including 60 fps and system audio on", () => {
   assert.deepEqual(DEFAULT_SETTINGS, {
     resolution: "1080p",
+    frameRate: 60,
+    systemAudio: true,
     theme: "dark",
     uiSize: "small",
   });
+  assert.deepEqual(FRAME_RATES, [30, 60]);
+});
+
+test("isFrameRate accepts only 30 and 60", () => {
+  assert.equal(isFrameRate(30), true);
+  assert.equal(isFrameRate(60), true);
+  for (const invalid of [0, 24, 29, 45, 120, "60", null, undefined, true]) {
+    assert.equal(isFrameRate(invalid), false);
+  }
 });
 
 test("RESOLUTION_SPECS and getResolutionSpec map 1080p, 1440p, and 2160p accurately", () => {
@@ -66,32 +79,38 @@ test("sanitizeSettings validates every field and falls back to defaults on inval
   assert.deepEqual(sanitizeSettings(null), DEFAULT_SETTINGS);
   assert.deepEqual(sanitizeSettings(undefined), DEFAULT_SETTINGS);
   assert.deepEqual(sanitizeSettings("invalid"), DEFAULT_SETTINGS);
-  assert.deepEqual(sanitizeSettings(["1440p", "light", "large"]), DEFAULT_SETTINGS);
+  assert.deepEqual(sanitizeSettings(["1440p", 30, false, "light", "large"]), DEFAULT_SETTINGS);
 
   assert.deepEqual(
     sanitizeSettings({
       resolution: "1440p",
+      frameRate: 30,
+      systemAudio: false,
       theme: "light",
       uiSize: "large",
     }),
     {
       resolution: "1440p",
+      frameRate: 30,
+      systemAudio: false,
       theme: "light",
       uiSize: "large",
     }
   );
 
-  // Unknown enum values such as "system" theme, "720p" resolution, or "xlarge" UI size fall back.
+  // Unknown enum values and wrong types fall back cleanly to defaults.
   assert.deepEqual(
     sanitizeSettings({
       resolution: "720p",
+      frameRate: 120,
+      systemAudio: "yes",
       theme: "system",
       uiSize: "xlarge",
     }),
     DEFAULT_SETTINGS
   );
 
-  // Partial valid fields are preserved while invalid ones fall back individually.
+  // Partial valid fields (such as older stored settings missing frameRate/systemAudio) preserve valid entries.
   assert.deepEqual(
     sanitizeSettings({
       resolution: "2160p",
@@ -100,6 +119,8 @@ test("sanitizeSettings validates every field and falls back to defaults on inval
     }),
     {
       resolution: "2160p",
+      frameRate: 60,
+      systemAudio: true,
       theme: "dark",
       uiSize: "medium",
     }
@@ -111,11 +132,19 @@ test("loadSettings and saveSettings handle missing, valid, corrupted, and throwi
   assert.deepEqual(loadSettings(storage), DEFAULT_SETTINGS);
 
   const saved = saveSettings(
-    { resolution: "2160p", theme: "light", uiSize: "medium" },
+    {
+      resolution: "2160p",
+      frameRate: 30,
+      systemAudio: false,
+      theme: "light",
+      uiSize: "medium",
+    },
     storage
   );
   assert.deepEqual(saved, {
     resolution: "2160p",
+    frameRate: 30,
+    systemAudio: false,
     theme: "light",
     uiSize: "medium",
   });
@@ -125,13 +154,21 @@ test("loadSettings and saveSettings handle missing, valid, corrupted, and throwi
   storage.setItem(SETTINGS_STORAGE_KEY, "{not-valid-json");
   assert.deepEqual(loadSettings(storage), DEFAULT_SETTINGS);
 
-  // Unknown stored values are sanitized on load.
+  // Unknown stored values are sanitized individually on load.
   storage.setItem(
     SETTINGS_STORAGE_KEY,
-    JSON.stringify({ resolution: "8k", theme: "light", uiSize: 42 })
+    JSON.stringify({
+      resolution: "8k",
+      frameRate: "30",
+      systemAudio: false,
+      theme: "light",
+      uiSize: 42,
+    })
   );
   assert.deepEqual(loadSettings(storage), {
     resolution: "1080p",
+    frameRate: 60,
+    systemAudio: false,
     theme: "light",
     uiSize: "small",
   });
@@ -147,8 +184,23 @@ test("loadSettings and saveSettings handle missing, valid, corrupted, and throwi
   };
   assert.deepEqual(loadSettings(brokenStorage), DEFAULT_SETTINGS);
   assert.deepEqual(
-    saveSettings({ resolution: "1440p", theme: "dark", uiSize: "large" }, brokenStorage),
-    { resolution: "1440p", theme: "dark", uiSize: "large" }
+    saveSettings(
+      {
+        resolution: "1440p",
+        frameRate: 60,
+        systemAudio: true,
+        theme: "dark",
+        uiSize: "large",
+      },
+      brokenStorage
+    ),
+    {
+      resolution: "1440p",
+      frameRate: 60,
+      systemAudio: true,
+      theme: "dark",
+      uiSize: "large",
+    }
   );
 });
 
@@ -160,7 +212,13 @@ test("applySettingsToDocument sets data-theme and data-ui-size on documentElemen
   } as unknown as Document;
 
   applySettingsToDocument(
-    { resolution: "1440p", theme: "light", uiSize: "large" },
+    {
+      resolution: "1440p",
+      frameRate: 30,
+      systemAudio: false,
+      theme: "light",
+      uiSize: "large",
+    },
     fakeDoc
   );
 

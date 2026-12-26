@@ -1,6 +1,7 @@
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type RecordingResolution = "1080p" | "1440p" | "2160p";
+export type FrameRate = 30 | 60;
 export type ThemeMode = "dark" | "light";
 export type UiSize = "small" | "medium" | "large";
 
@@ -13,6 +14,8 @@ export interface ResolutionSpec {
 
 export interface TriageSettings {
   resolution: RecordingResolution;
+  frameRate: FrameRate;
+  systemAudio: boolean;
   theme: ThemeMode;
   uiSize: UiSize;
 }
@@ -25,6 +28,8 @@ export const RECORDING_RESOLUTIONS: readonly RecordingResolution[] = [
   "1440p",
   "2160p",
 ];
+
+export const FRAME_RATES: readonly FrameRate[] = [30, 60];
 
 export const THEME_MODES: readonly ThemeMode[] = ["dark", "light"];
 
@@ -53,12 +58,18 @@ export const RESOLUTION_SPECS: Readonly<Record<RecordingResolution, ResolutionSp
 
 export const DEFAULT_SETTINGS: Readonly<TriageSettings> = {
   resolution: "1080p",
+  frameRate: 60,
+  systemAudio: true,
   theme: "dark",
   uiSize: "small",
 };
 
 export function isRecordingResolution(value: unknown): value is RecordingResolution {
   return value === "1080p" || value === "1440p" || value === "2160p";
+}
+
+export function isFrameRate(value: unknown): value is FrameRate {
+  return value === 30 || value === 60;
 }
 
 export function isThemeMode(value: unknown): value is ThemeMode {
@@ -86,6 +97,13 @@ export function sanitizeSettings(raw: unknown): TriageSettings {
     resolution: isRecordingResolution(record.resolution)
       ? record.resolution
       : DEFAULT_SETTINGS.resolution,
+    frameRate: isFrameRate(record.frameRate)
+      ? record.frameRate
+      : DEFAULT_SETTINGS.frameRate,
+    systemAudio:
+      typeof record.systemAudio === "boolean"
+        ? record.systemAudio
+        : DEFAULT_SETTINGS.systemAudio,
     theme: isThemeMode(record.theme) ? record.theme : DEFAULT_SETTINGS.theme,
     uiSize: isUiSize(record.uiSize) ? record.uiSize : DEFAULT_SETTINGS.uiSize,
   };

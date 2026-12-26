@@ -1,8 +1,10 @@
 import { useEffect } from "react";
 import {
+  FRAME_RATES,
   RECORDING_RESOLUTIONS,
   THEME_MODES,
   UI_SIZES,
+  type FrameRate,
   type RecordingResolution,
   type ThemeMode,
   type TriageSettings,
@@ -96,6 +98,16 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
       label: res,
     }));
 
+  const frameRateOptions: SegmentedOption<`${FrameRate}`>[] = FRAME_RATES.map((fps) => ({
+    value: `${fps}` as `${FrameRate}`,
+    label: `${fps} fps`,
+  }));
+
+  const systemAudioOptions: SegmentedOption<"on" | "off">[] = [
+    { value: "on", label: "On" },
+    { value: "off", label: "Off" },
+  ];
+
   const themeOptions: SegmentedOption<ThemeMode>[] = THEME_MODES.map((mode) => ({
     value: mode,
     label: THEME_LABELS[mode],
@@ -156,7 +168,46 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
               onSelect={(resolution) => onChange({ ...settings, resolution })}
             />
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-              Applies to new recordings only — existing sessions keep their original resolution. 1440p and 2160p create larger files.
+              Applies to new recordings only — output scales cleanly to the selected size. Higher sizes create larger files.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <div
+              id="settings-framerate-label"
+              className="text-sm font-medium text-[var(--text-primary)]"
+            >
+              Frame rate
+            </div>
+            <SegmentedControl
+              id="settings-framerate-label"
+              label="Frame rate"
+              value={`${settings.frameRate}` as `${FrameRate}`}
+              options={frameRateOptions}
+              onSelect={(fps) =>
+                onChange({ ...settings, frameRate: Number(fps) as FrameRate })
+              }
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div
+              id="settings-system-audio-label"
+              className="text-sm font-medium text-[var(--text-primary)]"
+            >
+              System audio
+            </div>
+            <SegmentedControl
+              id="settings-system-audio-label"
+              label="System audio"
+              value={settings.systemAudio ? "on" : "off"}
+              options={systemAudioOptions}
+              onSelect={(choice) =>
+                onChange({ ...settings, systemAudio: choice === "on" })
+              }
+            />
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+              Captures computer and app audio only — never your microphone.
             </p>
           </div>
 

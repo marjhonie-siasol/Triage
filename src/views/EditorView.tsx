@@ -242,7 +242,7 @@ export function EditorView({
     v.volume = clamp(volume, 0, 1);
     v.muted = muted || volume <= 0;
     v.playbackRate = SPEEDS[speedIdx];
-    // shortcut: MediaRecorder .webm omits Matroska duration header; seek once to populate index, upgrade to Rust WebM Cues remux if >1hr recordings ever lag
+    // Fall back to saved session duration if a legacy .webm omits duration metadata.
     if (Number.isFinite(v.duration) && v.duration > 0) {
       setDurationMs(Math.round(v.duration * 1000));
     } else if (draft.durationMs > 0) {
