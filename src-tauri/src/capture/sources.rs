@@ -48,6 +48,14 @@ pub struct ResolvedCaptureTarget {
     pub monitor_bounds: MonitorBounds,
 }
 
+/// Shell desktop and taskbar window classes excluded from the user-facing window picker.
+const EXCLUDED_WINDOW_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
+
 /// Inputs evaluated by `should_include_window` for deterministic unit testing.
 #[derive(Debug, Clone)]
 pub struct WindowFilterInput<'a> {
@@ -57,18 +65,22 @@ pub struct WindowFilterInput<'a> {
     pub is_iconic: bool,
     pub is_cloaked: bool,
     pub is_tool_window: bool,
+    pub class_name: &'a str,
     pub title: &'a str,
     pub width: i32,
     pub height: i32,
 }
 
 /// Returns `true` only for user-facing, visible, non-minimized, non-cloaked, non-tool,
-/// non-Triage windows with a non-empty title and positive dimensions.
+/// non-shell, non-Triage windows with a non-empty title and positive dimensions.
 pub fn should_include_window(input: &WindowFilterInput<'_>) -> bool {
     if input.pid == 0 || input.pid == input.own_pid {
         return false;
     }
     if !input.is_visible || input.is_iconic || input.is_cloaked || input.is_tool_window {
+        return false;
+    }
+    if EXCLUDED_WINDOW_CLASSES.contains(&input.class_name) {
         return false;
     }
     if input.width <= 0 || input.height <= 0 {
@@ -120,9 +132,9 @@ mod platform {
     };
     use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-        GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, GWL_EXSTYLE,
-        MONITORINFOF_PRIMARY, WS_EX_TOOLWINDOW,
+        EnumWindows, GetClassNameW, GetWindowLongW, GetWindowRect, GetWindowTextLengthW,
+        GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+        GWL_EXSTYLE, MONITORINFOF_PRIMARY, WS_EX_TOOLWINDOW,
     };
     use windows::core::{BOOL, PWSTR};
 
@@ -314,6 +326,16 @@ mod platform {
             return BOOL(1);
         }
 
+        let mut class_buf = [0u16; 256];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        let class_name = if class_len > 0 {
+            OsString::from_wide(&class_buf[..(class_len as usize)])
+                .to_string_lossy()
+                .to_string()
+        } else {
+            String::new()
+        };
+
         let is_cloaked = is_window_cloaked(hwnd);
         let filter = WindowFilterInput {
             pid,
@@ -322,6 +344,7 @@ mod platform {
             is_iconic,
             is_cloaked,
             is_tool_window,
+            class_name: &class_name,
             title: &title,
             width: rect.right - rect.left,
             height: rect.bottom - rect.top,
@@ -480,6 +503,7 @@ mod tests {
             is_iconic: false,
             is_cloaked: false,
             is_tool_window: false,
+            class_name: "Chrome_WidgetWin_1",
             title: "Visual Studio Code",
             width: 1440,
             height: 900,
@@ -528,6 +552,15 @@ mod tests {
         let mut w = valid_window();
         w.height = -10;
         assert!(!should_include_window(&w), "non-positive height must be excluded");
+
+        for shell_class in ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            let mut w = valid_window();
+            w.class_name = shell_class;
+            assert!(
+                !should_include_window(&w),
+                "shell class '{shell_class}' must be excluded"
+            );
+        }
     }
 
     #[test]

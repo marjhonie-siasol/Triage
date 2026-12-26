@@ -47,6 +47,22 @@ impl SharedAudioBuffer {
         }
     }
 
+    pub fn push_silence_frames(&self, frame_count: usize) {
+        if frame_count == 0 {
+            return;
+        }
+        let sample_count = frame_count.saturating_mul(OUTPUT_CHANNELS as usize);
+        let mut guard = self.samples.lock().unwrap_or_else(|e| e.into_inner());
+        let cap = sample_count.min(MAX_QUEUED_SAMPLES);
+        guard.extend(std::iter::repeat_n(0i16, cap));
+        if guard.len() > MAX_QUEUED_SAMPLES {
+            let excess = guard.len() - MAX_QUEUED_SAMPLES;
+            let trim = excess + (excess % 2);
+            let actual = trim.min(guard.len());
+            guard.drain(..actual);
+        }
+    }
+
     /// Drains `frame_count` stereo frames (`frame_count * 2` samples) into `out`,
     /// padding any shortfall with zeroed silence so video muxing never stalls on
     /// silent desktops or missing/disconnected audio endpoints.
@@ -135,6 +151,19 @@ fn bytes_per_sample(format: AudioSampleFormat) -> usize {
     }
 }
 
+/// Computes the resampled 48 kHz output frame count for `src_frames` at `src_sample_rate`.
+pub fn resampled_frame_count(src_frames: usize, src_sample_rate: u32) -> usize {
+    if src_frames == 0 || src_sample_rate == 0 {
+        return 0;
+    }
+    if src_sample_rate == OUTPUT_SAMPLE_RATE {
+        return src_frames;
+    }
+    ((src_frames as f64) * (OUTPUT_SAMPLE_RATE as f64) / (src_sample_rate as f64))
+        .round()
+        .max(1.0) as usize
+}
+
 /// Converts raw WASAPI PCM/float frames of any channel count & sample rate into
 /// 48 kHz stereo 16-bit PCM samples appended to `out`.
 pub fn convert_and_resample_to_48k_stereo_i16(
@@ -202,10 +231,7 @@ pub fn convert_and_resample_to_48k_stereo_i16(
         return;
     }
 
-    let out_frames = ((src_frames as f64) * (OUTPUT_SAMPLE_RATE as f64)
-        / (src_sample_rate as f64))
-        .round()
-        .max(1.0) as usize;
+    let out_frames = resampled_frame_count(src_frames, src_sample_rate);
     out.reserve(out_frames * 2);
 
     let ratio = (src_sample_rate as f64) / (OUTPUT_SAMPLE_RATE as f64);
@@ -248,7 +274,10 @@ mod platform {
         COINIT_MULTITHREADED,
     };
 
-    use super::{convert_and_resample_to_48k_stereo_i16, AudioSampleFormat, SharedAudioBuffer};
+    use super::{
+        convert_and_resample_to_48k_stereo_i16, resampled_frame_count, AudioSampleFormat,
+        SharedAudioBuffer,
+    };
 
     const WAVE_FORMAT_PCM_TAG: u16 = 1;
 
@@ -427,7 +456,7 @@ mod platform {
 
             while !stop_flag.load(Ordering::Acquire) {
                 let mut had_packet = false;
-                loop {
+                while !stop_flag.load(Ordering::Acquire) {
                     let packet_frames = match capture_client.GetNextPacketSize() {
                         Ok(n) => n,
                         Err(_) => {
@@ -453,17 +482,24 @@ mod platform {
                     }
 
                     let is_silent = (flags & (AUDCLNT_BUFFERFLAGS_SILENT.0 as u32)) != 0;
-                    if num_frames > 0 && !is_silent && !data_ptr.is_null() {
-                        let byte_len = (num_frames as usize).saturating_mul(frame_bytes);
-                        let slice = std::slice::from_raw_parts(data_ptr, byte_len);
-                        convert_and_resample_to_48k_stereo_i16(
-                            slice,
-                            sample_format,
-                            src_channels,
-                            src_sample_rate,
-                            &mut scratch,
-                        );
-                        buffer.push_samples(&scratch);
+                    if num_frames > 0 {
+                        if is_silent {
+                            // Preserve exact pause timing in the ring buffer for silent WASAPI packets.
+                            let out_frames =
+                                resampled_frame_count(num_frames as usize, src_sample_rate);
+                            buffer.push_silence_frames(out_frames);
+                        } else if !data_ptr.is_null() {
+                            let byte_len = (num_frames as usize).saturating_mul(frame_bytes);
+                            let slice = std::slice::from_raw_parts(data_ptr, byte_len);
+                            convert_and_resample_to_48k_stereo_i16(
+                                slice,
+                                sample_format,
+                                src_channels,
+                                src_sample_rate,
+                                &mut scratch,
+                            );
+                            buffer.push_samples(&scratch);
+                        }
                     }
 
                     if capture_client.ReleaseBuffer(num_frames).is_err() {
@@ -551,5 +587,19 @@ mod tests {
         // Subsequent drain on empty buffer returns pure silence
         buf.drain_or_pad(2, &mut out);
         assert_eq!(out, vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn silent_packet_frames_preserve_timeline_alignment_before_subsequent_audio() {
+        assert_eq!(resampled_frame_count(441, 44_100), 480);
+        assert_eq!(resampled_frame_count(480, 48_000), 480);
+
+        let buf = SharedAudioBuffer::new();
+        buf.push_silence_frames(2);
+        buf.push_samples(&[1000, -1000]);
+
+        let mut out = Vec::new();
+        buf.drain_or_pad(3, &mut out);
+        assert_eq!(out, vec![0, 0, 0, 0, 1000, -1000]);
     }
 }

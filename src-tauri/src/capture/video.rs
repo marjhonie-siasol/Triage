@@ -19,6 +19,15 @@ pub struct PipelineFinished {
     pub duration_ms: u64,
     pub thumbnail_png: Option<Vec<u8>>,
     pub error: Option<String>,
+    pub finalize_error: Option<String>,
+}
+
+/// Computes exact encoded CFR duration in milliseconds for `frame_index` frames at `fps`.
+pub const fn encoded_duration_ms(frame_index: u64, fps: u32) -> u64 {
+    if frame_index == 0 || fps == 0 {
+        return 0;
+    }
+    (frame_timestamp_hns(frame_index, fps) as u64) / 10_000
 }
 
 /// Computes exact 100-nanosecond Media Foundation timestamp for `frame_index` at `fps`,
@@ -102,7 +111,8 @@ mod platform {
     use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
 
     use super::{
-        frame_duration_hns, frame_timestamp_hns, pack_u32_pair, PipelineConfig, PipelineFinished,
+        encoded_duration_ms, frame_duration_hns, frame_timestamp_hns, pack_u32_pair,
+        PipelineConfig, PipelineFinished,
     };
     use crate::capture::audio::{
         create_shared_audio_buffer, WasapiLoopbackHandle, AAC_BITRATE_BPS, OUTPUT_BITS_PER_SAMPLE,
@@ -179,11 +189,13 @@ mod platform {
                     duration_ms: 0,
                     thumbnail_png: None,
                     error: Some("Native capture thread panicked".to_string()),
+                    finalize_error: Some("Native capture thread panicked before MP4 finalization".to_string()),
                 }),
                 None => PipelineFinished {
                     duration_ms: 0,
                     thumbnail_png: None,
                     error: None,
+                    finalize_error: None,
                 },
             }
         }
@@ -215,7 +227,7 @@ mod platform {
         output_tex: ID3D11Texture2D,
         output_view: ID3D11VideoProcessorOutputView,
         staging_tex: ID3D11Texture2D,
-        src_dims: (u32, u32),
+        tex_dims: (u32, u32),
         dst_w: u32,
         dst_h: u32,
     }
@@ -224,8 +236,8 @@ mod platform {
         fn try_new(
             device: &ID3D11Device,
             context: &ID3D11DeviceContext,
-            src_w: u32,
-            src_h: u32,
+            tex_w: u32,
+            tex_h: u32,
             dst_w: u32,
             dst_h: u32,
         ) -> Option<Self> {
@@ -271,7 +283,7 @@ mod platform {
             let staging_tex = staging_tex?;
 
             let (enumerator, processor, output_view) =
-                Self::create_processor_objects(&video_device, &output_tex, src_w, src_h, dst_w, dst_h)?;
+                Self::create_processor_objects(&video_device, &output_tex, tex_w, tex_h, dst_w, dst_h)?;
 
             Some(Self {
                 video_device,
@@ -281,7 +293,7 @@ mod platform {
                 output_tex,
                 output_view,
                 staging_tex,
-                src_dims: (src_w, src_h),
+                tex_dims: (tex_w, tex_h),
                 dst_w,
                 dst_h,
             })
@@ -290,8 +302,8 @@ mod platform {
         fn create_processor_objects(
             video_device: &ID3D11VideoDevice,
             output_tex: &ID3D11Texture2D,
-            src_w: u32,
-            src_h: u32,
+            tex_w: u32,
+            tex_h: u32,
             dst_w: u32,
             dst_h: u32,
         ) -> Option<(
@@ -301,8 +313,8 @@ mod platform {
         )> {
             let mut content_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC::default();
             content_desc.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-            content_desc.InputWidth = src_w.max(1);
-            content_desc.InputHeight = src_h.max(1);
+            content_desc.InputWidth = tex_w.max(1);
+            content_desc.InputHeight = tex_h.max(1);
             content_desc.OutputWidth = dst_w.max(1);
             content_desc.OutputHeight = dst_h.max(1);
             content_desc.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
@@ -333,16 +345,21 @@ mod platform {
             &mut self,
             context: &ID3D11DeviceContext,
             src_tex: &ID3D11Texture2D,
+            tex_w: u32,
+            tex_h: u32,
             src_w: u32,
             src_h: u32,
             dst_buf: &mut [u8],
         ) -> Result<(), String> {
-            if self.src_dims != (src_w, src_h) {
+            // Size the video processor enumerator to the backing texture dimensions (`tex_w x tex_h`)
+            // so drivers never reject CreateVideoProcessorInputView when `content_size < desc` during resize,
+            // while still cropping the stream source rect to `(0, 0, src_w, src_h)`.
+            if self.tex_dims != (tex_w, tex_h) {
                 let Some((en, proc, ov)) = Self::create_processor_objects(
                     &self.video_device,
                     &self.output_tex,
-                    src_w,
-                    src_h,
+                    tex_w,
+                    tex_h,
                     self.dst_w,
                     self.dst_h,
                 ) else {
@@ -351,7 +368,7 @@ mod platform {
                 self.enumerator = en;
                 self.processor = proc;
                 self.output_view = ov;
-                self.src_dims = (src_w, src_h);
+                self.tex_dims = (tex_w, tex_h);
             }
 
             let mut iv_desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC::default();
@@ -483,17 +500,17 @@ mod platform {
         fn ensure_staging(
             &mut self,
             device: &ID3D11Device,
-            src_w: u32,
-            src_h: u32,
+            tex_w: u32,
+            tex_h: u32,
         ) -> Result<&ID3D11Texture2D, String> {
             let needs_create = match &self.staging {
-                Some((w, h, _)) => *w != src_w || *h != src_h,
+                Some((w, h, _)) => *w != tex_w || *h != tex_h,
                 None => true,
             };
             if needs_create {
                 let desc = D3D11_TEXTURE2D_DESC {
-                    Width: src_w,
-                    Height: src_h,
+                    Width: tex_w,
+                    Height: tex_h,
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -510,7 +527,7 @@ mod platform {
                 unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }
                     .map_err(|e| format!("CreateTexture2D staging failed: {e}"))?;
                 let tex = tex.ok_or_else(|| "CreateTexture2D staging returned None".to_string())?;
-                self.staging = Some((src_w, src_h, tex));
+                self.staging = Some((tex_w, tex_h, tex));
             }
             Ok(&self.staging.as_ref().expect("staging created").2)
         }
@@ -520,11 +537,16 @@ mod platform {
             device: &ID3D11Device,
             context: &ID3D11DeviceContext,
             src_tex: &ID3D11Texture2D,
+            tex_w: u32,
+            tex_h: u32,
             src_w: u32,
             src_h: u32,
             dst_buf: &mut [u8],
         ) -> Result<(), String> {
-            let staging = self.ensure_staging(device, src_w, src_h)?.clone();
+            // Size staging texture to full backing texture `(tex_w, tex_h)` so `CopyResource`
+            // never silently no-ops when a shrinking window reports `content_size < desc`,
+            // while scaling only the valid cropped region `(0, 0, src_w, src_h)`.
+            let staging = self.ensure_staging(device, tex_w, tex_h)?.clone();
             unsafe {
                 context.CopyResource(&staging, src_tex);
             }
@@ -533,7 +555,7 @@ mod platform {
                 .map_err(|e| format!("Map CPU staging texture failed: {e}"))?;
 
             let src_stride = mapped.RowPitch as usize;
-            let total_bytes = src_stride.saturating_mul(src_h as usize);
+            let total_bytes = src_stride.saturating_mul(tex_h as usize);
             let src_ptr = mapped.pData as *const u8;
             if !src_ptr.is_null() && total_bytes > 0 {
                 let slice = unsafe { std::slice::from_raw_parts(src_ptr, total_bytes) };
@@ -984,6 +1006,19 @@ mod platform {
         }
     }
 
+    fn startup_failure(
+        ready_tx: &mpsc::SyncSender<Result<(), String>>,
+        err: String,
+    ) -> PipelineFinished {
+        let _ = ready_tx.send(Err(err.clone()));
+        PipelineFinished {
+            duration_ms: 0,
+            thumbnail_png: None,
+            error: Some(err),
+            finalize_error: None,
+        }
+    }
+
     fn run_capture_worker(
         app: AppHandle,
         config: PipelineConfig,
@@ -992,25 +1027,11 @@ mod platform {
     ) -> PipelineFinished {
         let _winrt_guard = match WinRtGuard::init_mta() {
             Ok(g) => g,
-            Err(e) => {
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
-            }
+            Err(e) => return startup_failure(&ready_tx, e),
         };
         let _mf_guard = match MfGuard::startup() {
             Ok(g) => g,
-            Err(e) => {
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
-            }
+            Err(e) => return startup_failure(&ready_tx, e),
         };
 
         let (dst_w, dst_h) = config.resolution.dimensions();
@@ -1019,56 +1040,29 @@ mod platform {
 
         let (d3d_device, d3d_context) = match create_d3d11_device() {
             Ok(pair) => pair,
-            Err(e) => {
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
-            }
+            Err(e) => return startup_failure(&ready_tx, e),
         };
         let winrt_device = match create_winrt_d3d_device(&d3d_device) {
             Ok(d) => d,
-            Err(e) => {
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
-            }
+            Err(e) => return startup_failure(&ready_tx, e),
         };
         let capture_item = match create_capture_item(config.target) {
             Ok(item) => item,
-            Err(e) => {
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
-            }
+            Err(e) => return startup_failure(&ready_tx, e),
         };
         let item_size = match capture_item.Size() {
             Ok(sz) if sz.Width > 0 && sz.Height > 0 => sz,
             Ok(_) => {
-                let e = "Selected capture source has zero dimensions".to_string();
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(
+                    &ready_tx,
+                    "Selected capture source has zero dimensions".to_string(),
+                );
             }
             Err(err) => {
-                let e = format!("Failed querying capture item size: {err}");
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(
+                    &ready_tx,
+                    format!("Failed querying capture item size: {err}"),
+                );
             }
         };
 
@@ -1080,13 +1074,10 @@ mod platform {
         ) {
             Ok(pool) => pool,
             Err(err) => {
-                let e = format!("Direct3D11CaptureFramePool::CreateFreeThreaded failed: {err}");
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(
+                    &ready_tx,
+                    format!("Direct3D11CaptureFramePool::CreateFreeThreaded failed: {err}"),
+                );
             }
         };
 
@@ -1094,13 +1085,7 @@ mod platform {
             Ok(s) => s,
             Err(err) => {
                 let _ = frame_pool.Close();
-                let e = format!("CreateCaptureSession failed: {err}");
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(&ready_tx, format!("CreateCaptureSession failed: {err}"));
             }
         };
         // Best-effort disable yellow WGC border (gracefully ignored on older Win10 builds).
@@ -1118,12 +1103,7 @@ mod platform {
             Err(e) => {
                 let _ = session.Close();
                 let _ = frame_pool.Close();
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(&ready_tx, e);
             }
         };
 
@@ -1207,18 +1187,20 @@ mod platform {
                         if let Ok(src_tex) = unsafe { access.GetInterface::<ID3D11Texture2D>() } {
                             let mut desc = D3D11_TEXTURE2D_DESC::default();
                             unsafe { src_tex.GetDesc(&mut desc) };
+                            let tex_w = desc.Width;
+                            let tex_h = desc.Height;
                             let src_w = if content_size.Width > 0 {
-                                (content_size.Width as u32).min(desc.Width)
+                                (content_size.Width as u32).min(tex_w)
                             } else {
-                                desc.Width
+                                tex_w
                             };
                             let src_h = if content_size.Height > 0 {
-                                (content_size.Height as u32).min(desc.Height)
+                                (content_size.Height as u32).min(tex_h)
                             } else {
-                                desc.Height
+                                tex_h
                             };
 
-                            if src_w > 0 && src_h > 0 {
+                            if tex_w > 0 && tex_h > 0 && src_w > 0 && src_h > 0 {
                                 let FrameBlitterState {
                                     device,
                                     context,
@@ -1231,7 +1213,15 @@ mod platform {
                                 let mut blitted = false;
                                 if let Some(gpu_b) = gpu.as_mut() {
                                     if gpu_b
-                                        .blit_to_bgra(context, &src_tex, src_w, src_h, scratch_bgra)
+                                        .blit_to_bgra(
+                                            context,
+                                            &src_tex,
+                                            tex_w,
+                                            tex_h,
+                                            src_w,
+                                            src_h,
+                                            scratch_bgra,
+                                        )
                                         .is_ok()
                                     {
                                         blitted = true;
@@ -1246,6 +1236,8 @@ mod platform {
                                             device,
                                             context,
                                             &src_tex,
+                                            tex_w,
+                                            tex_h,
                                             src_w,
                                             src_h,
                                             scratch_bgra,
@@ -1274,13 +1266,7 @@ mod platform {
             Err(err) => {
                 let _ = session.Close();
                 let _ = frame_pool.Close();
-                let e = format!("Failed subscribing to FrameArrived: {err}");
-                let _ = ready_tx.send(Err(e.clone()));
-                return PipelineFinished {
-                    duration_ms: 0,
-                    thumbnail_png: None,
-                    error: Some(e),
-                };
+                return startup_failure(&ready_tx, format!("Failed subscribing to FrameArrived: {err}"));
             }
         };
 
@@ -1304,24 +1290,11 @@ mod platform {
             }
             let _ = session.Close();
             let _ = frame_pool.Close();
-            let e = format!("GraphicsCaptureSession::StartCapture failed: {err}");
-            let _ = ready_tx.send(Err(e.clone()));
-            return PipelineFinished {
-                duration_ms: 0,
-                thumbnail_png: None,
-                error: Some(e),
-            };
+            return startup_failure(
+                &ready_tx,
+                format!("GraphicsCaptureSession::StartCapture failed: {err}"),
+            );
         }
-
-        // Start optional WASAPI system-audio-only loopback capture.
-        let audio_buffer = if sink_bundle.audio_stream_idx.is_some() {
-            Some(create_shared_audio_buffer())
-        } else {
-            None
-        };
-        let audio_handle = audio_buffer
-            .as_ref()
-            .map(|buf| WasapiLoopbackHandle::start(Arc::clone(buf)));
 
         // Signal successful startup to the Tauri command caller.
         let _ = ready_tx.send(Ok(()));
@@ -1339,6 +1312,21 @@ mod platform {
             }
             thread::sleep(Duration::from_millis(10));
         }
+
+        // Start optional WASAPI loopback right when the encoded timeline starts (t=0) so
+        // audio never pre-buffers up to 400ms of startup offset ahead of video frame 0.
+        let audio_buffer = if sink_bundle.audio_stream_idx.is_some() {
+            Some(create_shared_audio_buffer())
+        } else {
+            None
+        };
+        let audio_handle = if !stop_flag.load(Ordering::Acquire) {
+            audio_buffer
+                .as_ref()
+                .map(|buf| WasapiLoopbackHandle::start(Arc::clone(buf)))
+        } else {
+            None
+        };
 
         let start_instant = Instant::now();
         let frame_dur_hns = frame_duration_hns(fps);
@@ -1479,13 +1467,22 @@ mod platform {
         }
 
         // 3. Finalize Media Foundation sink writer so the MP4 moov atom is flushed to disk.
-        let duration_ms = start_instant.elapsed().as_millis() as u64;
+        // Compute duration from the encoded CFR frame timeline so EditorView matches the actual MP4.
+        let duration_ms = encoded_duration_ms(frame_index, fps);
+        let mut finalize_error: Option<String> = None;
         if frame_index > 0 {
             if let Err(err) = unsafe { sink_bundle.writer.Finalize() } {
+                let msg = format!("IMFSinkWriter::Finalize failed: {err}");
+                finalize_error = Some(msg.clone());
                 if runtime_error.is_none() {
-                    runtime_error = Some(format!("IMFSinkWriter::Finalize failed: {err}"));
+                    runtime_error = Some(msg);
                 }
             }
+        } else {
+            finalize_error = Some(runtime_error.clone().unwrap_or_else(|| {
+                "No video frames were recorded (0 frames written). Please try recording again."
+                    .to_string()
+            }));
         }
         drop(sink_bundle);
 
@@ -1500,6 +1497,7 @@ mod platform {
             duration_ms,
             thumbnail_png,
             error: runtime_error,
+            finalize_error,
         }
     }
 
@@ -1581,6 +1579,7 @@ mod platform {
                 duration_ms: 0,
                 thumbnail_png: None,
                 error: Some("Native Windows capture is only supported on Windows".to_string()),
+                finalize_error: Some("Native Windows capture is only supported on Windows".to_string()),
             }
         }
     }
@@ -1607,6 +1606,9 @@ mod tests {
         assert_eq!(frame_timestamp_hns(1800, 30), 600_000_000);
         assert_eq!(frame_duration_hns(30), 333_333);
         assert_eq!(frame_duration_hns(60), 166_666);
+        assert_eq!(encoded_duration_ms(0, 30), 0);
+        assert_eq!(encoded_duration_ms(30, 30), 1000);
+        assert_eq!(encoded_duration_ms(90, 60), 1500);
         assert_eq!(pack_u32_pair(1920, 1080), (1920u64 << 32) | 1080u64);
     }
 }

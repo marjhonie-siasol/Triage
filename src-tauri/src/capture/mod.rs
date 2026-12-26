@@ -301,21 +301,38 @@ pub async fn start_native_recording(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    {
+    // Re-check `active_flag` under the session lock to guard against mid-startup app shutdown.
+    let aborted_during_startup = {
         let mut guard = capture_state
             .session
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        capture_state
-            .close_stop_requested
-            .store(false, Ordering::Release);
-        *guard = Some(ActiveNativeSession {
-            session_id: session_id.clone(),
-            video_path,
-            resolution: preset,
-            frame_rate: fps,
-            pipeline,
-        });
+        if !capture_state.active_flag.load(Ordering::Acquire) {
+            Some((pipeline, video_path))
+        } else {
+            capture_state
+                .close_stop_requested
+                .store(false, Ordering::Release);
+            *guard = Some(ActiveNativeSession {
+                session_id: session_id.clone(),
+                video_path,
+                resolution: preset,
+                frame_rate: fps,
+                pipeline,
+            });
+            None
+        }
+    };
+
+    if let Some((pipeline, aborted_video_path)) = aborted_during_startup {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = pipeline.stop();
+        })
+        .await;
+        if aborted_video_path.exists() {
+            let _ = fs::remove_file(&aborted_video_path);
+        }
+        return Err("Recording cancelled during application shutdown".to_string());
     }
 
     let _ = app.emit(
@@ -392,6 +409,15 @@ pub async fn stop_native_recording(
             active: false,
         },
     );
+
+    // Propagate Finalize() / 0-frame failure even when a partial unfinalized file has size > 0,
+    // cleaning up the corrupt/unplayable MP4 instead of persisting a broken session.json.
+    if let Some(fin_err) = result.finalize_error {
+        if video_path.exists() {
+            let _ = fs::remove_file(&video_path);
+        }
+        return Err(fin_err);
+    }
 
     let file_size = fs::metadata(&video_path).map(|m| m.len()).unwrap_or(0);
     if file_size == 0 {
