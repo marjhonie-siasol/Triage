@@ -21,8 +21,10 @@ export function App() {
 
   useEffect(() => {
     if (view === "pill") {
+      document.documentElement.dataset.view = "pill";
       document.body.className = "overlay-transparent";
     } else {
+      delete document.documentElement.dataset.view;
       document.body.className = "app-surface";
     }
   }, [view]);

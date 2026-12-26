@@ -81,41 +81,29 @@ export function RecordingPill() {
   return (
     <div
       data-tauri-drag-region
-      className="h-full w-full flex items-center justify-between gap-2 pl-3 pr-1.5 rounded-[7px] bg-[#101010] border border-white/[0.149] text-[#FAFAFA] select-none overflow-hidden"
+      className="h-full w-full flex items-center justify-between gap-2 pl-3 pr-1.5 rounded-[0.5rem] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)] select-none overflow-hidden"
     >
       <div data-tauri-drag-region className="flex items-center gap-2 min-w-0 whitespace-nowrap">
-        <div data-tauri-drag-region className="flex items-center gap-1.5 shrink-0">
-          <span
-            data-tauri-drag-region
-            className={`h-2 w-2 rounded-full bg-[#FF6568] shrink-0 ${stopping ? "opacity-40" : ""}`}
-            aria-hidden="true"
-          />
-          <span
-            data-tauri-drag-region
-            className="text-[11px] font-semibold tracking-wide text-[#FF6568]"
-          >
-            REC
-          </span>
-        </div>
+        <TriageIcon
+          name="record"
+          size={13}
+          className={stopping ? "text-[var(--text-muted)]" : "text-[var(--accent-coral)]"}
+        />
 
-        <div
+        <span
           data-tauri-drag-region
-          className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums min-w-0"
+          className="text-xs font-medium tabular-nums text-[var(--text-primary)]"
         >
-          <span data-tauri-drag-region className="font-medium text-[#FAFAFA]">
-            {formatTime(elapsedMs)}
-          </span>
-          <span data-tauri-drag-region className="text-[#737373]" aria-hidden="true">
-            ·
-          </span>
-          <span
-            data-tauri-drag-region
-            title="Video data saved to local disk"
-            className="text-[#A1A1A1]"
-          >
-            {formatBytes(bytesWritten)}
-          </span>
-        </div>
+          {formatTime(elapsedMs)}
+        </span>
+
+        <span
+          data-tauri-drag-region
+          title="Video data saved to local disk"
+          className="text-xs tabular-nums text-[var(--text-secondary)]"
+        >
+          {formatBytes(bytesWritten)}
+        </span>
       </div>
 
       <button
@@ -123,10 +111,10 @@ export function RecordingPill() {
         onClick={handleStop}
         disabled={stopping}
         title="Stop recording and open it in the editor"
-        className="h-7 px-2.5 rounded-[5px] bg-[#FF6568] hover:bg-[#ff787b] disabled:opacity-60 text-[#0A0A0A] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
+        className="h-7 px-2.5 rounded-[0.375rem] bg-[var(--accent-coral)] hover:bg-[var(--accent-coral-hover)] disabled:opacity-60 text-[var(--accent-coral-ink)] text-xs font-medium flex items-center gap-1.5 shrink-0 transition-[background-color,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
       >
         <TriageIcon name="stop" size={12} />
-        <span>{stopping ? "Saving…" : "Stop"}</span>
+        <span>{stopping ? "Saving..." : "Stop"}</span>
       </button>
     </div>
   );
