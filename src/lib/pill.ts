@@ -114,14 +114,12 @@ export function reducePillStatus(
   fallbackResolution: RecordingResolution = prev.resolution,
   fallbackFrameRate: FrameRate = prev.frameRate
 ): PillStatusState {
-  const nextResolution = formatResolutionBadge(event.resolution, fallbackResolution);
-
   if (event.active === false) {
     return {
       active: false,
       elapsedMs: 0,
       bytesWritten: 0,
-      resolution: nextResolution,
+      resolution: formatResolutionBadge(event.resolution, fallbackResolution),
       frameRate: normalizePillFrameRate(event.frameRate, fallbackFrameRate),
     };
   }
@@ -129,13 +127,14 @@ export function reducePillStatus(
   const safeElapsed = sanitizeNonNegative(event.elapsedMs);
   const safeBytes = sanitizeNonNegative(event.bytesWritten);
   const isNewSession = !prev.active || (safeElapsed === 0 && safeBytes === 0);
+  const baseResolution = isNewSession ? fallbackResolution : prev.resolution;
   const baseFrameRate = isNewSession ? fallbackFrameRate : prev.frameRate;
 
   return {
     active: true,
     elapsedMs: isNewSession ? safeElapsed : Math.max(prev.elapsedMs, safeElapsed),
     bytesWritten: isNewSession ? safeBytes : Math.max(prev.bytesWritten, safeBytes),
-    resolution: nextResolution,
+    resolution: formatResolutionBadge(event.resolution, baseResolution),
     frameRate: normalizePillFrameRate(event.frameRate, baseFrameRate),
   };
 }

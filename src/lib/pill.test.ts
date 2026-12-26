@@ -144,18 +144,19 @@ test("reducePillStatus syncs frameRate and falls back to settings when idle or o
   );
   assert.equal(state.frameRate, 60);
 
-  // Subsequent active tick omitting frameRate preserves active 60 fps rather than reverting to settings.
+  // Subsequent active tick omitting resolution and frameRate preserves active 1440p / 60 fps
+  // rather than reverting to settings.
   state = reducePillStatus(
     state,
     {
       elapsedMs: 1000,
       bytesWritten: 128_000,
-      resolution: "1440p",
       active: true,
     },
     "1080p",
     30
   );
+  assert.equal(state.resolution, "1440p");
   assert.equal(state.frameRate, 60);
 
   // Idle event omitting frameRate falls back cleanly to settings.frameRate (30).
