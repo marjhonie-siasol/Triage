@@ -157,6 +157,14 @@ impl NativeCaptureState {
     pub fn is_active(&self) -> bool {
         self.active_flag.load(Ordering::Acquire)
     }
+
+    pub fn active_session_id(&self) -> Option<String> {
+        self.session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|s| s.session_id.clone())
+    }
 }
 
 /// Returns `true` when a native Windows capture session is currently running.

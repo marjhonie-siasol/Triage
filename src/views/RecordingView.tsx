@@ -1,28 +1,38 @@
 import { useEffect, useState } from "react";
 import { TriageIcon } from "../components/TriageIcon";
 import { formatBytes, formatTime } from "../lib/format";
+import type { FrameRate, RecordingResolution } from "../lib/settings";
 
 interface RecordingViewProps {
   startedAt: number;
   bytesWritten: number;
+  resolution: RecordingResolution;
+  frameRate: FrameRate;
+  systemAudio: boolean;
   isStopping: boolean;
   error: string | null;
   onStop: () => void;
 }
 
-/** Shown in the main window while a recording is running (e.g. after switching back to Triage). */
+/** Shown in the main window while a native recording is running (e.g. after switching back to Triage). */
 export function RecordingView({
   startedAt,
   bytesWritten,
+  resolution,
+  frameRate,
+  systemAudio,
   isStopping,
   error,
   onStop,
 }: RecordingViewProps) {
-  const [elapsedMs, setElapsedMs] = useState(() => Date.now() - startedAt);
+  const [elapsedMs, setElapsedMs] = useState(() => Math.max(0, Date.now() - startedAt));
 
   useEffect(() => {
     if (isStopping) return;
-    const timer = window.setInterval(() => setElapsedMs(Date.now() - startedAt), 500);
+    const timer = window.setInterval(
+      () => setElapsedMs(Math.max(0, Date.now() - startedAt)),
+      500
+    );
     return () => window.clearInterval(timer);
   }, [startedAt, isStopping]);
 
@@ -62,6 +72,9 @@ export function RecordingView({
           </span>
           <span className="text-[var(--text-primary)]">{formatTime(elapsedMs)}</span>
           <span className="text-[var(--text-secondary)]">{formatBytes(bytesWritten)}</span>
+          <span className="px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--bg-raised)] border border-[var(--border-seam)] text-[0.6875rem] font-medium leading-none text-[var(--text-secondary)]">
+            {resolution}
+          </span>
         </div>
       </header>
 
@@ -86,12 +99,17 @@ export function RecordingView({
             <div className="text-xs tabular-nums text-[var(--text-secondary)]">
               {formatBytes(bytesWritten)} saved locally
             </div>
+            <div className="mt-1 flex items-center justify-center flex-wrap gap-4 text-xs tabular-nums text-[var(--text-muted)]">
+              <span>{resolution}</span>
+              <span>{frameRate} fps</span>
+              <span>{systemAudio ? "System audio on" : "System audio off"}</span>
+            </div>
           </div>
 
           <p className="text-xs leading-relaxed text-[var(--text-secondary)] max-w-sm">
             {isStopping
-              ? "Finishing the video file in Videos\\Triage\\Sessions. It opens in the editor as soon as it is saved."
-              : 'Triage is saving an MP4 video (WebM fallback) locally in Videos\\Triage\\Sessions. System audio is captured when "Share system audio" is checked in the picker — never your microphone. Stop here or on the floating pill to open it in the editor.'}
+              ? "Finalizing the MP4 video in Videos\\Triage\\Sessions. It opens in the editor as soon as it is saved."
+              : "Triage is recording directly to an MP4 file in Videos\\Triage\\Sessions with nothing uploaded. Stop here or on the floating pill to open it in the editor."}
           </p>
 
           <button

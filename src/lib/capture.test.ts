@@ -1,253 +1,159 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildDisplayMediaOptions,
-  createMediaRecorder,
-  pickRecordingFormat,
+  buildStartRecordingArgs,
+  formatMonitorDimensions,
+  mergeMonotonicBytes,
+  normalizeCaptureSources,
+  type CaptureSources,
 } from "./capture.ts";
-import type { RecordingResolution } from "./settings.ts";
+import type { FrameRate, RecordingResolution } from "./settings.ts";
 
-test("pickRecordingFormat (video-only) prefers MP4 codecs in priority order", () => {
-  const fullSupport = pickRecordingFormat(false, () => true);
-  assert.deepEqual(fullSupport, {
-    mimeType: "video/mp4;codecs=avc1.42E01E",
-    extension: "mp4",
-  });
-
-  const genericAvc = pickRecordingFormat(
-    false,
-    (type) => type === "video/mp4;codecs=avc1" || type.startsWith("video/webm")
-  );
-  assert.deepEqual(genericAvc, {
-    mimeType: "video/mp4;codecs=avc1",
-    extension: "mp4",
-  });
-
-  const containerOnlyMp4 = pickRecordingFormat(
-    false,
-    (type) => type === "video/mp4" || type === "video/webm;codecs=vp9"
-  );
-  assert.deepEqual(containerOnlyMp4, {
-    mimeType: "video/mp4",
-    extension: "mp4",
-  });
-});
-
-test("pickRecordingFormat (video-only) falls back cleanly to WebM when MP4 is unsupported", () => {
-  const vp9 = pickRecordingFormat(false, (type) => type.startsWith("video/webm"));
-  assert.deepEqual(vp9, {
-    mimeType: "video/webm;codecs=vp9",
-    extension: "webm",
-  });
-
-  const vp8 = pickRecordingFormat(
-    false,
-    (type) => type === "video/webm;codecs=vp8" || type === "video/webm"
-  );
-  assert.deepEqual(vp8, {
-    mimeType: "video/webm;codecs=vp8",
-    extension: "webm",
-  });
-
-  const bareWebm = pickRecordingFormat(false, (type) => type === "video/webm");
-  assert.deepEqual(bareWebm, {
-    mimeType: "video/webm",
-    extension: "webm",
-  });
-
-  const noneSupported = pickRecordingFormat(false, () => false);
-  assert.deepEqual(noneSupported, {
-    mimeType: "",
-    extension: "webm",
-  });
-});
-
-test("pickRecordingFormat (audio+video) prefers MP4+AAC codecs in priority order", () => {
-  const fullSupport = pickRecordingFormat(true, () => true);
-  assert.deepEqual(fullSupport, {
-    mimeType: "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-    extension: "mp4",
-  });
-
-  const genericAvcAac = pickRecordingFormat(
-    true,
-    (type) => type === "video/mp4;codecs=avc1,mp4a.40.2" || type.startsWith("video/webm")
-  );
-  assert.deepEqual(genericAvcAac, {
-    mimeType: "video/mp4;codecs=avc1,mp4a.40.2",
-    extension: "mp4",
-  });
-
-  const containerOnlyMp4 = pickRecordingFormat(
-    true,
-    (type) => type === "video/mp4" || type === "video/webm;codecs=vp9,opus"
-  );
-  assert.deepEqual(containerOnlyMp4, {
-    mimeType: "video/mp4",
-    extension: "mp4",
-  });
-});
-
-test("pickRecordingFormat (audio+video) falls back cleanly to WebM+Opus and bare containers", () => {
-  const vp9Opus = pickRecordingFormat(true, (type) => type.startsWith("video/webm"));
-  assert.deepEqual(vp9Opus, {
-    mimeType: "video/webm;codecs=vp9,opus",
-    extension: "webm",
-  });
-
-  const vp8Opus = pickRecordingFormat(
-    true,
-    (type) => type === "video/webm;codecs=vp8,opus" || type === "video/webm"
-  );
-  assert.deepEqual(vp8Opus, {
-    mimeType: "video/webm;codecs=vp8,opus",
-    extension: "webm",
-  });
-
-  const bareWebm = pickRecordingFormat(true, (type) => type === "video/webm");
-  assert.deepEqual(bareWebm, {
-    mimeType: "video/webm",
-    extension: "webm",
-  });
-
-  const noneSupported = pickRecordingFormat(true, () => false);
-  assert.deepEqual(noneSupported, {
-    mimeType: "",
-    extension: "webm",
-  });
-});
-
-test("createMediaRecorder passes audioBitsPerSecond when hasAudio is true and falls back on constructor errors", () => {
-  const attempts: Array<MediaRecorderOptions | undefined> = [];
-
-  class FakeMediaRecorder {
-    mimeType: string;
-    constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
-      attempts.push(options);
-      if (options?.mimeType?.startsWith("video/mp4")) {
-        throw new Error("NotSupportedError");
-      }
-      this.mimeType = options?.mimeType ?? "video/webm";
-    }
-  }
-
-  const fakeStream = {} as MediaStream;
-  const result = createMediaRecorder(
-    fakeStream,
-    true,
-    () => true,
-    FakeMediaRecorder as unknown as typeof MediaRecorder
-  );
-
-  assert.deepEqual(result.format, {
-    mimeType: "video/webm;codecs=vp9,opus",
-    extension: "webm",
-  });
+test("buildStartRecordingArgs constructs validated camelCase native recording payload", () => {
   assert.deepEqual(
-    attempts.map((a) => a?.mimeType),
-    [
-      "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
-      "video/mp4;codecs=avc1,mp4a.40.2",
-      "video/mp4",
-      "video/webm;codecs=vp9,opus",
-    ]
-  );
-  for (const attempt of attempts) {
-    assert.equal(attempt?.videoBitsPerSecond, 4_000_000);
-    assert.equal(attempt?.audioBitsPerSecond, 128_000);
-  }
-});
-
-test("createMediaRecorder omits audioBitsPerSecond when hasAudio is false", () => {
-  const attempts: Array<MediaRecorderOptions | undefined> = [];
-
-  class FakeMediaRecorder {
-    mimeType: string;
-    constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
-      attempts.push(options);
-      this.mimeType = options?.mimeType ?? "video/mp4";
+    buildStartRecordingArgs("monitor", "  monitor:10001  ", {
+      resolution: "1440p",
+      frameRate: 30,
+      systemAudio: false,
+    }),
+    {
+      sourceKind: "monitor",
+      sourceId: "monitor:10001",
+      resolution: "1440p",
+      frameRate: 30,
+      systemAudio: false,
     }
-  }
-
-  const fakeStream = {} as MediaStream;
-  const result = createMediaRecorder(
-    fakeStream,
-    false,
-    () => true,
-    FakeMediaRecorder as unknown as typeof MediaRecorder
   );
 
-  assert.deepEqual(result.format, {
-    mimeType: "video/mp4;codecs=avc1.42E01E",
-    extension: "mp4",
+  // Defaults apply when settings are omitted or invalid.
+  assert.deepEqual(buildStartRecordingArgs("window", "window:2048"), {
+    sourceKind: "window",
+    sourceId: "window:2048",
+    resolution: "1080p",
+    frameRate: 60,
+    systemAudio: true,
   });
-  assert.equal(attempts.length, 1);
-  assert.equal(attempts[0]?.videoBitsPerSecond, 4_000_000);
-  assert.equal(attempts[0]?.audioBitsPerSecond, undefined);
+
+  assert.deepEqual(
+    buildStartRecordingArgs("monitor", "monitor:1", {
+      resolution: "720p" as unknown as RecordingResolution,
+      frameRate: 120 as unknown as FrameRate,
+      systemAudio: "on" as unknown as boolean,
+    }),
+    {
+      sourceKind: "monitor",
+      sourceId: "monitor:1",
+      resolution: "1080p",
+      frameRate: 60,
+      systemAudio: true,
+    }
+  );
+
+  // Rejects empty source IDs.
+  assert.throws(() => buildStartRecordingArgs("monitor", "   "), /selected/i);
 });
 
-test("buildDisplayMediaOptions maps resolution presets and preserves system-audio-only constraints", () => {
-  const cases: Array<{ res: RecordingResolution; width: number; height: number }> = [
-    { res: "1080p", width: 1920, height: 1080 },
-    { res: "1440p", width: 2560, height: 1440 },
-    { res: "2160p", width: 3840, height: 2160 },
-  ];
-
-  for (const { res, width, height } of cases) {
-    const opts = buildDisplayMediaOptions(res) as DisplayMediaStreamOptions & {
-      systemAudio?: string;
-    };
-    assert.deepEqual(opts.video, {
-      width: { ideal: width },
-      height: { ideal: height },
-      frameRate: { ideal: 30, max: 30 },
-    });
-    assert.deepEqual(opts.audio, {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-    });
-    assert.equal(opts.systemAudio, "include");
-  }
-
-  // Default falls back to 1080p.
-  const defaultOpts = buildDisplayMediaOptions();
-  assert.deepEqual(defaultOpts.video, {
-    width: { ideal: 1920 },
-    height: { ideal: 1080 },
-    frameRate: { ideal: 30, max: 30 },
-  });
+test("mergeMonotonicBytes enforces strictly non-decreasing non-negative telemetry", () => {
+  assert.equal(mergeMonotonicBytes(0, 0), 0);
+  assert.equal(mergeMonotonicBytes(0, 4096), 4096);
+  assert.equal(mergeMonotonicBytes(4096, 1024), 4096);
+  assert.equal(mergeMonotonicBytes(4096, -500), 4096);
+  assert.equal(mergeMonotonicBytes(4096, Number.NaN), 4096);
+  assert.equal(mergeMonotonicBytes(4096, undefined), 4096);
+  assert.equal(mergeMonotonicBytes(-10, -20), 0);
+  assert.equal(mergeMonotonicBytes(4096, 1_500_000), 1_500_000);
 });
 
-test("createMediaRecorder maps resolution presets to expected videoBitsPerSecond", () => {
-  const expectedBitrates: Record<RecordingResolution, number> = {
-    "1080p": 4_000_000,
-    "1440p": 7_000_000,
-    "2160p": 12_000_000,
+test("formatMonitorDimensions renders clean pixel dimensions", () => {
+  assert.equal(formatMonitorDimensions({ width: 1920, height: 1080 }), "1920 × 1080");
+  assert.equal(formatMonitorDimensions({ width: 2560, height: 1440 }), "2560 × 1440");
+  assert.equal(formatMonitorDimensions({ width: 3440, height: 1440 }), "3440 × 1440");
+  assert.equal(formatMonitorDimensions({ width: 3840, height: 2160 }), "3840 × 2160");
+  assert.equal(formatMonitorDimensions({ width: -100, height: Number.NaN }), "0 × 0");
+});
+
+test("normalizeCaptureSources orders primary monitor first and filters invalid entries", () => {
+  const raw: CaptureSources = {
+    monitors: [
+      {
+        id: "monitor:right",
+        name: " Display 2 ",
+        isPrimary: false,
+        x: 1920,
+        y: 0,
+        width: 2560,
+        height: 1440,
+        scaleFactor: 1.25,
+      },
+      {
+        id: "monitor:left",
+        name: "Display 3",
+        isPrimary: false,
+        x: -1920,
+        y: 0,
+        width: 1920,
+        height: 1080,
+        scaleFactor: 1,
+      },
+      {
+        id: "monitor:primary",
+        name: "Display 1",
+        isPrimary: true,
+        x: 0,
+        y: 0,
+        width: 3840,
+        height: 2160,
+        scaleFactor: 1.5,
+      },
+      {
+        id: "   ",
+        name: "Invalid",
+        isPrimary: false,
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scaleFactor: 1,
+      },
+    ],
+    windows: [
+      {
+        id: "window:1",
+        title: "  Triage App  ",
+        appName: " Code ",
+        monitorX: 0,
+        monitorY: 0,
+        monitorWidth: 1920,
+        monitorHeight: 1080,
+        monitorScaleFactor: 1,
+      },
+      {
+        id: "window:blank",
+        title: "   ",
+        appName: "Explorer",
+        monitorX: 0,
+        monitorY: 0,
+        monitorWidth: 1920,
+        monitorHeight: 1080,
+        monitorScaleFactor: 1,
+      },
+    ],
   };
 
-  for (const [res, expectedBps] of Object.entries(expectedBitrates) as Array<
-    [RecordingResolution, number]
-  >) {
-    const attempts: Array<MediaRecorderOptions | undefined> = [];
+  const normalized = normalizeCaptureSources(raw);
+  assert.deepEqual(
+    normalized.monitors.map((m) => ({ id: m.id, name: m.name, isPrimary: m.isPrimary })),
+    [
+      { id: "monitor:primary", name: "Display 1", isPrimary: true },
+      { id: "monitor:left", name: "Display 3", isPrimary: false },
+      { id: "monitor:right", name: "Display 2", isPrimary: false },
+    ]
+  );
 
-    class FakeMediaRecorder {
-      mimeType: string;
-      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
-        attempts.push(options);
-        this.mimeType = options?.mimeType ?? "video/mp4";
-      }
-    }
+  assert.deepEqual(
+    normalized.windows.map((w) => ({ id: w.id, title: w.title, appName: w.appName })),
+    [{ id: "window:1", title: "Triage App", appName: "Code" }]
+  );
 
-    createMediaRecorder(
-      {} as MediaStream,
-      false,
-      () => true,
-      FakeMediaRecorder as unknown as typeof MediaRecorder,
-      res
-    );
-
-    assert.equal(attempts.length, 1);
-    assert.equal(attempts[0]?.videoBitsPerSecond, expectedBps);
-  }
+  assert.deepEqual(normalizeCaptureSources(null), { monitors: [], windows: [] });
 });

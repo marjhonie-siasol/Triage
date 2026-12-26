@@ -1,39 +1,11 @@
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
-pub struct ActiveWriter {
-    pub file: File,
-    pub video_path: PathBuf,
-    pub bytes_written: u64,
-}
-
-pub enum RecordingEntry {
-    Active(ActiveWriter),
-    /// Keeps the session ID protected from orphan pruning while closing/finalizing on disk.
-    Finalizing(PathBuf),
-}
-
-pub type ActiveRecordings = HashMap<String, RecordingEntry>;
-
-pub struct RecorderState {
-    pub active: Mutex<ActiveRecordings>,
-}
-
-impl Default for RecorderState {
-    fn default() -> Self {
-        Self {
-            active: Mutex::new(HashMap::new()),
-        }
-    }
-}
+use crate::capture::NativeCaptureState;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,13 +30,6 @@ pub struct SessionData {
     pub resolution: Option<String>,
     #[serde(default)]
     pub ranges: Vec<FeedbackRange>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct StartedRecording {
-    pub id: String,
-    pub video_path: String,
 }
 
 pub(crate) fn sessions_root(app: &AppHandle) -> Result<PathBuf, String> {
@@ -204,208 +169,6 @@ pub(crate) fn write_json_atomic(path: &Path, data: &SessionData) -> Result<(), S
     Ok(())
 }
 
-struct ActiveCleanupGuard<'a> {
-    state: &'a RecorderState,
-    session_id: String,
-}
-
-impl Drop for ActiveCleanupGuard<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut guard) = self.state.active.lock() {
-            guard.remove(&self.session_id);
-        }
-    }
-}
-
-fn start_recording_in(
-    sessions_root: &Path,
-    videos_dir: &Path,
-    state: &RecorderState,
-    id: String,
-    started_at: DateTime<Local>,
-    extension: Option<&str>,
-) -> Result<StartedRecording, String> {
-    validate_segment(&id)?;
-    let ext = validate_video_extension(extension)?;
-    let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-
-    fs::create_dir_all(videos_dir)
-        .map_err(|e| format!("Failed creating video sessions dir: {e}"))?;
-
-    let video_path = unique_video_path(videos_dir, started_at, ext);
-    let file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&video_path)
-        .map_err(|e| format!("Failed creating recording file: {e}"))?;
-
-    let dir = sessions_root.join(&id);
-    if let Err(e) = fs::create_dir_all(&dir) {
-        drop(file);
-        let _ = fs::remove_file(&video_path);
-        return Err(format!("Failed creating session dir: {e}"));
-    }
-
-    guard.insert(
-        id.clone(),
-        RecordingEntry::Active(ActiveWriter {
-            file,
-            video_path: video_path.clone(),
-            bytes_written: 0,
-        }),
-    );
-
-    Ok(StartedRecording {
-        id,
-        video_path: video_path.to_string_lossy().to_string(),
-    })
-}
-
-fn append_chunk_bytes(
-    state: &RecorderState,
-    session_id: &str,
-    bytes: &[u8],
-) -> Result<u64, String> {
-    let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-    match guard.get_mut(session_id) {
-        Some(RecordingEntry::Active(writer)) => {
-            writer
-                .file
-                .write_all(bytes)
-                .map_err(|e| format!("Failed writing video chunk: {e}"))?;
-            writer
-                .file
-                .flush()
-                .map_err(|e| format!("Failed flushing video chunk: {e}"))?;
-            writer.bytes_written = writer.bytes_written.saturating_add(bytes.len() as u64);
-            Ok(writer.bytes_written)
-        }
-        _ => Err("No active recording for this session".into()),
-    }
-}
-
-fn finish_recording_in(
-    sessions_root: &Path,
-    state: &RecorderState,
-    session_id: String,
-    duration_ms: u64,
-    thumb_base64: Option<String>,
-    resolution: Option<String>,
-) -> Result<SessionData, String> {
-    validate_segment(&session_id)?;
-    let validated_resolution = validate_recording_resolution(resolution.as_deref())?;
-    let _cleanup_guard = ActiveCleanupGuard {
-        state,
-        session_id: session_id.clone(),
-    };
-
-    let video_path = {
-        let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-        match guard.remove(&session_id) {
-            Some(RecordingEntry::Active(mut writer)) => {
-                let _ = writer.file.flush();
-                let _ = writer.file.sync_all();
-                let path = writer.video_path.clone();
-                // Drop writer here so the OS file handle closes before any file/dir removal.
-                drop(writer);
-                guard.insert(
-                    session_id.clone(),
-                    RecordingEntry::Finalizing(path.clone()),
-                );
-                path
-            }
-            Some(RecordingEntry::Finalizing(path)) => {
-                guard.insert(
-                    session_id.clone(),
-                    RecordingEntry::Finalizing(path.clone()),
-                );
-                path
-            }
-            None => return Err("No active recording for this session".into()),
-        }
-    };
-
-    let dir = sessions_root.join(&session_id);
-    let file_size = fs::metadata(&video_path).map(|m| m.len()).unwrap_or(0);
-    if file_size == 0 {
-        if video_path.exists() {
-            let _ = fs::remove_file(&video_path);
-        }
-        if dir.exists() {
-            let _ = fs::remove_dir_all(&dir);
-        }
-        return Err(
-            "No video frames were recorded (0 bytes written). Please try recording again.".into(),
-        );
-    }
-
-    let thumb_path = if let Some(b64) = thumb_base64 {
-        let cleaned = b64.strip_prefix("data:image/png;base64,").unwrap_or(&b64);
-        if let Ok(bytes) = STANDARD.decode(cleaned) {
-            let p = dir.join("thumb.png");
-            fs::write(&p, bytes)
-                .ok()
-                .map(|_| p.to_string_lossy().to_string())
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-
-    let now = Local::now();
-    let session = SessionData {
-        id: session_id,
-        title: format!("Session {}", now.format("%b %d, %H:%M")),
-        created_at: now.to_rfc3339(),
-        duration_ms,
-        video_path: video_path.to_string_lossy().to_string(),
-        thumb_path,
-        resolution: validated_resolution,
-        ranges: Vec::new(),
-    };
-
-    write_json_atomic(&dir.join("session.json"), &session)?;
-    Ok(session)
-}
-
-fn abort_recording_in(
-    sessions_root: &Path,
-    state: &RecorderState,
-    session_id: &str,
-) -> Result<(), String> {
-    validate_segment(session_id)?;
-    let video_path = {
-        let mut guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-        match guard.remove(session_id) {
-            Some(RecordingEntry::Active(mut writer)) => {
-                let _ = writer.file.flush();
-                let path = writer.video_path.clone();
-                // Drop writer here so the OS file handle closes before removing the file/directory.
-                drop(writer);
-                Some(path)
-            }
-            Some(RecordingEntry::Finalizing(path)) => Some(path),
-            None => None,
-        }
-    };
-
-    let dir = sessions_root.join(session_id);
-    if !dir.join("session.json").is_file() {
-        if let Some(vp) = video_path {
-            if vp.exists() {
-                fs::remove_file(&vp)
-                    .map_err(|e| format!("Failed cleaning up aborted video: {e}"))?;
-            }
-        }
-        if dir.exists() {
-            fs::remove_dir_all(&dir)
-                .map_err(|e| format!("Failed cleaning up aborted session: {e}"))?;
-        }
-    }
-    Ok(())
-}
-
 fn delete_session_in(
     sessions_root: &Path,
     videos_dir: &Path,
@@ -521,7 +284,7 @@ fn migrate_legacy_session_video(
 fn list_sessions_in(
     root: &Path,
     videos_dir: &Path,
-    state: &RecorderState,
+    active_session_id: Option<&str>,
 ) -> Result<Vec<SessionData>, String> {
     let mut sessions = Vec::new();
 
@@ -539,14 +302,11 @@ fn list_sessions_in(
         if meta_path.is_file() {
             if let Ok(raw) = fs::read_to_string(&meta_path) {
                 if let Ok(mut session) = serde_json::from_str::<SessionData>(&raw) {
-                    let is_active = {
-                        let guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-                        dir_name
-                            .as_deref()
-                            .map(|name| guard.contains_key(name))
-                            .unwrap_or(false)
-                            || guard.contains_key(&session.id)
-                    };
+                    let is_active = active_session_id
+                        .map(|active| {
+                            dir_name.as_deref() == Some(active) || session.id.as_str() == active
+                        })
+                        .unwrap_or(false);
                     if !is_active {
                         migrate_legacy_session_video(&mut session, &path, &meta_path, videos_dir);
                     }
@@ -554,13 +314,9 @@ fn list_sessions_in(
                 }
             }
         } else {
-            let is_active = {
-                let guard = state.active.lock().map_err(|_| "Recorder mutex poisoned")?;
-                dir_name
-                    .as_deref()
-                    .map(|name| guard.contains_key(name))
-                    .unwrap_or(false)
-            };
+            let is_active = active_session_id
+                .map(|active| dir_name.as_deref() == Some(active))
+                .unwrap_or(false);
             if !is_active && !meta_path.is_file() {
                 let _ = fs::remove_dir_all(&path);
             }
@@ -572,69 +328,14 @@ fn list_sessions_in(
 }
 
 #[tauri::command]
-pub fn start_session_recording(
-    app: AppHandle,
-    state: tauri::State<'_, RecorderState>,
-    extension: Option<String>,
-) -> Result<StartedRecording, String> {
-    let root = sessions_root(&app)?;
-    let videos_dir = videos_sessions_dir(&app)?;
-    let now = Local::now();
-    let base_id = now.format("%Y-%m-%d_%H-%M-%S").to_string();
-    let id = unique_session_id(&root, &base_id);
-    start_recording_in(&root, &videos_dir, &state, id, now, extension.as_deref())
-}
-
-#[tauri::command]
-pub fn append_recording_chunk(
-    state: tauri::State<'_, RecorderState>,
-    session_id: String,
-    chunk_base64: String,
-) -> Result<u64, String> {
-    let bytes = STANDARD
-        .decode(chunk_base64)
-        .map_err(|e| format!("Invalid chunk encoding: {e}"))?;
-    append_chunk_bytes(&state, &session_id, &bytes)
-}
-
-#[tauri::command]
-pub fn finish_session_recording(
-    app: AppHandle,
-    state: tauri::State<'_, RecorderState>,
-    session_id: String,
-    duration_ms: u64,
-    thumb_base64: Option<String>,
-    resolution: Option<String>,
-) -> Result<SessionData, String> {
-    let root = sessions_root(&app)?;
-    finish_recording_in(
-        &root,
-        &state,
-        session_id,
-        duration_ms,
-        thumb_base64,
-        resolution,
-    )
-}
-
-#[tauri::command]
-pub fn abort_session_recording(
-    app: AppHandle,
-    state: tauri::State<'_, RecorderState>,
-    session_id: String,
-) -> Result<(), String> {
-    let root = sessions_root(&app)?;
-    abort_recording_in(&root, &state, &session_id)
-}
-
-#[tauri::command]
 pub fn list_sessions(
     app: AppHandle,
-    state: tauri::State<'_, RecorderState>,
+    capture_state: tauri::State<'_, NativeCaptureState>,
 ) -> Result<Vec<SessionData>, String> {
     let root = sessions_root(&app)?;
     let videos_dir = videos_sessions_dir(&app)?;
-    list_sessions_in(&root, &videos_dir, &state)
+    let active_id = capture_state.active_session_id();
+    list_sessions_in(&root, &videos_dir, active_id.as_deref())
 }
 
 #[tauri::command]
@@ -686,6 +387,7 @@ pub fn delete_session(app: AppHandle, session_id: String) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs::File;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -743,6 +445,30 @@ mod tests {
             .expect("valid local datetime")
     }
 
+    fn persist_session(
+        env: &TempStorageEnv,
+        id: &str,
+        dt: DateTime<Local>,
+        resolution: Option<&str>,
+    ) -> (SessionData, PathBuf) {
+        let video_path = unique_video_path(env.videos_dir(), dt, "mp4");
+        fs::write(&video_path, b"mp4-payload").expect("write video");
+        let dir = env.sessions_root().join(id);
+        fs::create_dir_all(&dir).expect("create session dir");
+        let session = SessionData {
+            id: id.to_string(),
+            title: format!("Session {}", dt.format("%b %d, %H:%M")),
+            created_at: dt.to_rfc3339(),
+            duration_ms: 4_000,
+            video_path: video_path.to_string_lossy().to_string(),
+            thumb_path: None,
+            resolution: resolution.map(str::to_string),
+            ranges: Vec::new(),
+        };
+        write_json_atomic(&dir.join("session.json"), &session).expect("write session.json");
+        (session, video_path)
+    }
+
     #[test]
     fn videos_app_dir_uses_dev_sandbox_in_debug_builds() {
         if cfg!(debug_assertions) {
@@ -777,7 +503,16 @@ mod tests {
             "webm"
         );
 
-        for invalid in ["", ".mp4", "mkv", "mov", "avi", "../mp4", "mp4/evil", "mp4\\evil"] {
+        for invalid in [
+            "",
+            ".mp4",
+            "mkv",
+            "mov",
+            "avi",
+            "../mp4",
+            "mp4/evil",
+            "mp4\\evil",
+        ] {
             assert!(
                 validate_video_extension(Some(invalid)).is_err(),
                 "expected extension '{invalid}' to be rejected"
@@ -816,160 +551,32 @@ mod tests {
     }
 
     #[test]
-    fn append_recording_chunk_flushes_and_writes_video_into_videos_dir_only() {
-        let env = TempStorageEnv::new("bytes");
-        let state = RecorderState::default();
-        let id = "2026-12-24_20-05-12".to_string();
-        let dt = local_dt(2026, 12, 24, 20, 5, 12);
+    fn unique_session_id_suffixes_collisions() {
+        let env = TempStorageEnv::new("session_id");
+        let base = "2026-12-27_14-00-00";
+        assert_eq!(unique_session_id(env.sessions_root(), base), base);
 
-        let started = start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            id.clone(),
-            dt,
-            Some("mp4"),
-        )
-        .expect("start recording");
-        assert_eq!(started.id, id);
-
-        let expected_video = env
-            .videos_dir()
-            .join("triage_12-24-2026_08-05-12PM.mp4");
-        assert_eq!(PathBuf::from(&started.video_path), expected_video);
-
-        let total1 = append_chunk_bytes(&state, &id, b"ftyp").expect("chunk 1");
-        assert_eq!(total1, 4);
-        let total2 = append_chunk_bytes(&state, &id, b"0123456789").expect("chunk 2");
-        assert_eq!(total2, 14);
-        let total3 = append_chunk_bytes(&state, &id, b"abcdef").expect("chunk 3");
-        assert_eq!(total3, 20);
-
-        // Chunks are flushed immediately so on-disk file length matches accumulated bytes.
-        let on_disk_len = fs::metadata(&expected_video)
-            .expect("recording metadata")
-            .len();
-        assert_eq!(on_disk_len, 20);
-
-        let thumb_b64 = STANDARD.encode(b"fake-png-bytes");
-        let session = finish_recording_in(
-            env.sessions_root(),
-            &state,
-            id.clone(),
-            2500,
-            Some(thumb_b64),
-            None,
-        )
-        .expect("finish recording");
-        assert_eq!(session.id, id);
-        assert_eq!(PathBuf::from(&session.video_path), expected_video);
-        assert!(env.sessions_root().join(&id).join("session.json").is_file());
-        assert!(env.sessions_root().join(&id).join("thumb.png").is_file());
-        assert!(state.active.lock().unwrap().is_empty());
-
-        // Videos/Triage/Sessions must contain ONLY video files.
-        let video_entries: Vec<String> = fs::read_dir(env.videos_dir())
-            .expect("read videos dir")
-            .filter_map(|e| e.ok())
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        assert_eq!(video_entries, vec!["triage_12-24-2026_08-05-12PM.mp4"]);
-    }
-
-    #[test]
-    fn finish_session_recording_rejects_and_deletes_zero_byte_video_and_session() {
-        let env = TempStorageEnv::new("zero_bytes");
-        let state = RecorderState::default();
-        let id = "2026-12-24_12-05-00".to_string();
-        let dt = local_dt(2026, 12, 24, 12, 5, 0);
-
-        let started = start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            id.clone(),
-            dt,
-            Some("mp4"),
-        )
-        .expect("start recording");
-        let dir = env.sessions_root().join(&id);
-        let video_path = PathBuf::from(&started.video_path);
-        assert!(dir.is_dir());
-        assert!(video_path.is_file());
-
-        let err = finish_recording_in(env.sessions_root(), &state, id.clone(), 1200, None, None)
-            .expect_err("0-byte recording must be rejected");
-        assert!(
-            err.contains("0 bytes written"),
-            "expected clear 0-byte error message, got: {err}"
+        fs::create_dir_all(env.sessions_root().join(base)).expect("create first dir");
+        assert_eq!(
+            unique_session_id(env.sessions_root(), base),
+            "2026-12-27_14-00-00-2"
         );
-        assert!(
-            !video_path.exists(),
-            "0-byte video file in Videos/Triage/Sessions should be removed"
-        );
-        assert!(!dir.exists(), "0-byte session directory should be removed");
-        assert!(state.active.lock().unwrap().is_empty());
-    }
-
-    #[test]
-    fn abort_session_recording_removes_partial_video_and_orphan_dir() {
-        let env = TempStorageEnv::new("abort");
-        let state = RecorderState::default();
-        let id = "2026-12-24_12-10-00".to_string();
-        let dt = local_dt(2026, 12, 24, 12, 10, 0);
-
-        let started = start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            id.clone(),
-            dt,
-            Some("webm"),
-        )
-        .expect("start recording");
-        append_chunk_bytes(&state, &id, b"partial").expect("partial chunk");
-        let dir = env.sessions_root().join(&id);
-        let video_path = PathBuf::from(&started.video_path);
-        assert!(dir.is_dir());
-        assert!(video_path.is_file());
-
-        abort_recording_in(env.sessions_root(), &state, &id).expect("abort recording");
-        assert!(
-            !video_path.exists(),
-            "aborted video file in Videos/Triage/Sessions should be deleted"
-        );
-        assert!(!dir.exists(), "aborted session directory should be deleted");
-        assert!(state.active.lock().unwrap().is_empty());
     }
 
     #[test]
     fn delete_session_removes_video_and_metadata_and_guards_external_paths() {
         let env = TempStorageEnv::new("delete");
-        let state = RecorderState::default();
-        let id = "2026-12-24_20-15-00".to_string();
+        let id = "2026-12-24_20-15-00";
         let dt = local_dt(2026, 12, 24, 20, 15, 0);
 
-        let started = start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            id.clone(),
-            dt,
-            Some("mp4"),
-        )
-        .expect("start recording");
-        append_chunk_bytes(&state, &id, b"video-payload").expect("write chunk");
-        let session =
-            finish_recording_in(env.sessions_root(), &state, id.clone(), 4000, None, None)
-                .expect("finish recording");
-        let video_path = PathBuf::from(&started.video_path);
-        let meta_dir = env.sessions_root().join(&id);
+        let (session, video_path) = persist_session(&env, id, dt, Some("1080p"));
+        let meta_dir = env.sessions_root().join(id);
         assert!(video_path.is_file());
         assert!(meta_dir.join("session.json").is_file());
         assert_eq!(PathBuf::from(&session.video_path), video_path);
 
         // Normal synced delete removes both the video in Videos/Triage/Sessions and the metadata dir.
-        delete_session_in(env.sessions_root(), env.videos_dir(), &id).expect("delete session");
+        delete_session_in(env.sessions_root(), env.videos_dir(), id).expect("delete session");
         assert!(!video_path.exists(), "video file should be deleted");
         assert!(!meta_dir.exists(), "session metadata dir should be deleted");
 
@@ -986,16 +593,24 @@ mod tests {
         let malicious_dir = env.sessions_root().join(malicious_id);
         fs::create_dir_all(&malicious_dir).expect("create malicious session dir");
 
-        // Guard rejects direct external path, traversal path, and another session's folder.
         let traversal_path = env
             .videos_dir()
             .join("..")
             .join("..")
             .join("..")
             .join("external-important.mp4");
-        assert!(resolve_contained_video_path(&external_file, &[env.videos_dir(), &malicious_dir]).is_none());
-        assert!(resolve_contained_video_path(&traversal_path, &[env.videos_dir(), &malicious_dir]).is_none());
-        assert!(resolve_contained_video_path(&other_video, &[env.videos_dir(), &malicious_dir]).is_none());
+        assert!(
+            resolve_contained_video_path(&external_file, &[env.videos_dir(), &malicious_dir])
+                .is_none()
+        );
+        assert!(
+            resolve_contained_video_path(&traversal_path, &[env.videos_dir(), &malicious_dir])
+                .is_none()
+        );
+        assert!(
+            resolve_contained_video_path(&other_video, &[env.videos_dir(), &malicious_dir])
+                .is_none()
+        );
 
         let tampered_session = SessionData {
             id: malicious_id.to_string(),
@@ -1029,66 +644,41 @@ mod tests {
     #[test]
     fn list_sessions_prunes_stale_orphans_but_preserves_valid_and_active() {
         let env = TempStorageEnv::new("orphans");
-        let state = RecorderState::default();
         let dt1 = local_dt(2026, 12, 24, 12, 15, 0);
-        let dt2 = local_dt(2026, 12, 24, 12, 16, 0);
 
         // 1. Valid completed session
-        let valid_id = "2026-12-24_12-15-00".to_string();
-        start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            valid_id.clone(),
-            dt1,
-            Some("mp4"),
-        )
-        .expect("start valid");
-        append_chunk_bytes(&state, &valid_id, b"frame-data").expect("write valid");
-        finish_recording_in(
-            env.sessions_root(),
-            &state,
-            valid_id.clone(),
-            3000,
-            None,
-            None,
-        )
-        .expect("finish valid");
+        let valid_id = "2026-12-24_12-15-00";
+        persist_session(&env, valid_id, dt1, Some("1440p"));
 
-        // 2. Currently active recording session (no session.json yet)
-        let active_id = "2026-12-24_12-16-00".to_string();
-        start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            active_id.clone(),
-            dt2,
-            Some("mp4"),
-        )
-        .expect("start active");
-        append_chunk_bytes(&state, &active_id, b"live-chunk").expect("write active");
+        // 2. Active session directory without session.json yet
+        let active_id = "2026-12-24_12-16-00";
+        fs::create_dir_all(env.sessions_root().join(active_id)).expect("create active dir");
 
-        // 3. Stale orphan folders missing session.json (not in active map)
+        // 3. Stale orphan folders missing session.json
         let orphan_empty = env.sessions_root().join("2026-12-24_11-00-00");
         fs::create_dir_all(&orphan_empty).expect("create empty orphan");
         let orphan_zero_webm = env.sessions_root().join("2026-12-24_11-01-00");
         fs::create_dir_all(&orphan_zero_webm).expect("create zero-byte orphan");
         File::create(orphan_zero_webm.join("recording.webm")).expect("create 0-byte webm");
 
-        let sessions =
-            list_sessions_in(env.sessions_root(), env.videos_dir(), &state).expect("list sessions");
+        let sessions = list_sessions_in(env.sessions_root(), env.videos_dir(), Some(active_id))
+            .expect("list sessions");
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].id, valid_id);
+        assert_eq!(sessions[0].resolution.as_deref(), Some("1440p"));
 
         assert!(
-            env.sessions_root().join(&valid_id).is_dir(),
+            env.sessions_root().join(valid_id).is_dir(),
             "valid session preserved"
         );
         assert!(
-            env.sessions_root().join(&active_id).is_dir(),
+            env.sessions_root().join(active_id).is_dir(),
             "active recording directory must never be pruned"
         );
-        assert!(!orphan_empty.exists(), "empty orphan directory should be pruned");
+        assert!(
+            !orphan_empty.exists(),
+            "empty orphan directory should be pruned"
+        );
         assert!(
             !orphan_zero_webm.exists(),
             "0-byte orphan directory should be pruned"
@@ -1144,7 +734,6 @@ mod tests {
             "Apply Coupon clears the shipping dropdown."
         );
 
-        // Re-serializing omits removed legacy fields and unset optional resolution cleanly.
         let serialized = serde_json::to_string(&session).expect("re-serialize session");
         assert!(!serialized.contains("annotations"));
         assert!(!serialized.contains("pinnedFrames"));
@@ -1155,9 +744,7 @@ mod tests {
     #[test]
     fn list_sessions_migrates_legacy_appdata_video_preserving_webm_and_is_idempotent() {
         let env = TempStorageEnv::new("legacy_migrate");
-        let state = RecorderState::default();
 
-        // Create a legacy AppData session whose recording.webm lives inside appdata/sessions/<id>/.
         let id = "2026-12-24_20-05-12".to_string();
         let dt = local_dt(2026, 12, 24, 20, 5, 12);
         let session_dir = env.sessions_root().join(&id);
@@ -1180,33 +767,40 @@ mod tests {
         write_json_atomic(&session_dir.join("session.json"), &legacy_session)
             .expect("write legacy session.json");
 
-        // First list_sessions migrates the video into Videos/Triage/Sessions and updates session.json.
-        let sessions_first = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+        let sessions_first = list_sessions_in(env.sessions_root(), env.videos_dir(), None)
             .expect("first list_sessions");
         assert_eq!(sessions_first.len(), 1);
 
         let expected_video = env.videos_dir().join("triage_12-24-2026_08-05-12PM.webm");
         assert_eq!(PathBuf::from(&sessions_first[0].video_path), expected_video);
-        assert!(expected_video.is_file(), "migrated .webm must exist in Videos/Triage/Sessions");
+        assert!(
+            expected_video.is_file(),
+            "migrated .webm must exist in Videos/Triage/Sessions"
+        );
         assert_eq!(
             fs::read(&expected_video).expect("read migrated video"),
             b"legacy-webm-bytes"
         );
-        assert!(!legacy_video.exists(), "original legacy video in AppData should be moved");
+        assert!(
+            !legacy_video.exists(),
+            "original legacy video in AppData should be moved"
+        );
         assert!(thumb_path.is_file(), "thumb.png must stay in AppData");
 
-        // Verify persisted session.json was atomically updated.
-        let persisted_raw =
-            fs::read_to_string(session_dir.join("session.json")).expect("read updated session.json");
+        let persisted_raw = fs::read_to_string(session_dir.join("session.json"))
+            .expect("read updated session.json");
         let persisted: SessionData =
             serde_json::from_str(&persisted_raw).expect("parse updated session.json");
         assert_eq!(PathBuf::from(&persisted.video_path), expected_video);
 
-        // Second list_sessions is completely idempotent (no duplicate file or rename).
-        let sessions_second = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+        // Second list_sessions is completely idempotent.
+        let sessions_second = list_sessions_in(env.sessions_root(), env.videos_dir(), None)
             .expect("second list_sessions");
         assert_eq!(sessions_second.len(), 1);
-        assert_eq!(PathBuf::from(&sessions_second[0].video_path), expected_video);
+        assert_eq!(
+            PathBuf::from(&sessions_second[0].video_path),
+            expected_video
+        );
 
         let video_entries: Vec<String> = fs::read_dir(env.videos_dir())
             .expect("read videos dir")
@@ -1219,7 +813,6 @@ mod tests {
     #[test]
     fn list_sessions_migration_skips_active_and_falls_back_to_session_id_timestamp() {
         let env = TempStorageEnv::new("legacy_migrate_edge");
-        let state = RecorderState::default();
 
         // 1. Legacy session with unparseable created_at falls back to session.id local timestamp.
         let fallback_id = "2026-01-05_09-04-03".to_string();
@@ -1240,41 +833,39 @@ mod tests {
         write_json_atomic(&fallback_dir.join("session.json"), &fallback_session)
             .expect("write fallback session.json");
 
-        // 2. Finalizing session in ActiveRecordings must NOT be migrated while in progress.
-        let finalizing_id = "2026-01-05_09-05-00".to_string();
-        let finalizing_dir = env.sessions_root().join(&finalizing_id);
-        fs::create_dir_all(&finalizing_dir).expect("create finalizing dir");
-        let finalizing_video = finalizing_dir.join("recording.webm");
-        fs::write(&finalizing_video, b"still-finalizing").expect("write finalizing webm");
-        let finalizing_session = SessionData {
-            id: finalizing_id.clone(),
-            title: "Finalizing".to_string(),
+        // 2. Active session must NOT be migrated while recording/finalizing.
+        let active_id = "2026-01-05_09-05-00".to_string();
+        let active_dir = env.sessions_root().join(&active_id);
+        fs::create_dir_all(&active_dir).expect("create active dir");
+        let active_video = active_dir.join("recording.webm");
+        fs::write(&active_video, b"still-active").expect("write active webm");
+        let active_session = SessionData {
+            id: active_id.clone(),
+            title: "Active".to_string(),
             created_at: local_dt(2026, 1, 5, 9, 5, 0).to_rfc3339(),
             duration_ms: 2_000,
-            video_path: finalizing_video.to_string_lossy().to_string(),
+            video_path: active_video.to_string_lossy().to_string(),
             thumb_path: None,
             resolution: None,
             ranges: Vec::new(),
         };
-        write_json_atomic(&finalizing_dir.join("session.json"), &finalizing_session)
-            .expect("write finalizing session.json");
-        state
-            .active
-            .lock()
-            .unwrap()
-            .insert(finalizing_id.clone(), RecordingEntry::Finalizing(finalizing_video.clone()));
+        write_json_atomic(&active_dir.join("session.json"), &active_session)
+            .expect("write active session.json");
 
-        let sessions = list_sessions_in(env.sessions_root(), env.videos_dir(), &state)
+        let sessions = list_sessions_in(env.sessions_root(), env.videos_dir(), Some(&active_id))
             .expect("list sessions");
         assert_eq!(sessions.len(), 2);
 
         let expected_fallback = env.videos_dir().join("triage_01-05-2026_09-04-03AM.mp4");
-        assert!(expected_fallback.is_file(), "fallback session should migrate preserving .mp4");
+        assert!(
+            expected_fallback.is_file(),
+            "fallback session should migrate preserving .mp4"
+        );
         assert!(!fallback_video.exists());
 
         assert!(
-            finalizing_video.is_file(),
-            "finalizing session in ActiveRecordings must not be migrated"
+            active_video.is_file(),
+            "active session must not be migrated"
         );
     }
 
@@ -1300,55 +891,5 @@ mod tests {
                 "expected resolution '{invalid}' to be rejected"
             );
         }
-    }
-
-    #[test]
-    fn finish_session_recording_persists_resolution_and_rejects_invalid() {
-        let env = TempStorageEnv::new("resolution");
-        let state = RecorderState::default();
-        let id = "2026-12-26_15-30-00".to_string();
-        let dt = local_dt(2026, 12, 26, 15, 30, 0);
-
-        start_recording_in(
-            env.sessions_root(),
-            env.videos_dir(),
-            &state,
-            id.clone(),
-            dt,
-            Some("mp4"),
-        )
-        .expect("start recording");
-        append_chunk_bytes(&state, &id, b"video-data").expect("write chunk");
-
-        // Invalid resolution is rejected cleanly without dropping the active recording.
-        let err = finish_recording_in(
-            env.sessions_root(),
-            &state,
-            id.clone(),
-            5000,
-            None,
-            Some("720p".to_string()),
-        )
-        .expect_err("invalid resolution must fail");
-        assert!(err.contains("Unsupported recording resolution"));
-
-        // Valid 1440p resolution persists to session.json.
-        let session = finish_recording_in(
-            env.sessions_root(),
-            &state,
-            id.clone(),
-            5000,
-            None,
-            Some("1440p".to_string()),
-        )
-        .expect("finish recording with 1440p");
-        assert_eq!(session.resolution.as_deref(), Some("1440p"));
-
-        let raw = fs::read_to_string(env.sessions_root().join(&id).join("session.json"))
-            .expect("read persisted session.json");
-        assert!(raw.contains("\"resolution\": \"1440p\""));
-        let persisted: SessionData =
-            serde_json::from_str(&raw).expect("deserialize persisted session");
-        assert_eq!(persisted.resolution.as_deref(), Some("1440p"));
     }
 }

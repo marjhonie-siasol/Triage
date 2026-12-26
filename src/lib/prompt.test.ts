@@ -262,4 +262,15 @@ test("buildPlainPrompt includes Resolution right after Duration when present and
   const promptWithoutRes = buildPlainPrompt(withoutResolution);
   assert.ok(!promptWithoutRes.includes("Resolution:"));
   assert.doesNotMatch(promptWithoutRes, /[#*`>]/);
+
+  const ultraHdNativeMp4: SessionData = {
+    ...withResolution,
+    id: "2026-12-27_14-00-00",
+    title: "Native 4K Capture",
+    videoPath: "Videos\\Triage\\Sessions\\triage_12-27-2026_02-00-00PM.mp4",
+    resolution: "2160p",
+  };
+  const prompt4k = buildPlainPrompt(ultraHdNativeMp4);
+  assert.ok(prompt4k.includes("Duration: 01:15\nResolution: 2160p\n"));
+  assert.doesNotMatch(prompt4k, /[#*`>]/);
 });
