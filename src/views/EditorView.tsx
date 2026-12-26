@@ -276,55 +276,47 @@ export function EditorView({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0A0A0A] text-[#FAFAFA]">
-      {/* Editor Header */}
-      <header className="h-12 px-4 bg-[#101010] border-b border-white/[0.086] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="h-full flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Open Studio Header */}
+      <header className="min-h-14 px-5 py-2 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="btn-secondary h-7 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+            className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <TriageIcon name="arrow-left" size={14} />
+            <TriageIcon name="arrow-left" size={15} />
             <span>Home</span>
           </button>
-
-          <span className="h-4 w-px bg-white/[0.086]" />
 
           <input
             type="text"
             value={draft.title}
             onChange={(e) => commitDraft((prev) => ({ ...prev, title: e.target.value }))}
             aria-label="Session title"
-            className="bg-transparent text-[13px] font-medium text-[#FAFAFA] px-2 py-1 rounded-[4px] border border-transparent hover:border-white/[0.086] focus:bg-[#202020] focus:border-white/[0.149] focus:outline-none w-64 truncate transition-colors"
+            className="bg-transparent text-sm font-medium text-[var(--text-primary)] px-2.5 py-1 rounded-lg border border-transparent hover:bg-[var(--bg-raised)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-strong)] focus:outline-none w-[16rem] max-w-full truncate transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
           />
 
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#A1A1A1]">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                saveState === "saving" ? "bg-[#F59E0B]" : "bg-[#00BB7F]"
-              }`}
-              aria-hidden="true"
-            />
-            <span>{saveState === "saving" ? "Saving..." : "Saved"}</span>
+          <span className="text-xs text-[var(--text-muted)] shrink-0">
+            {saveState === "saving" ? "Saving..." : "Saved"}
           </span>
 
           {draft.resolution && (
-            <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1]">
+            <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
               {draft.resolution}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenSettings}
             title="Settings"
             aria-label="Settings"
-            className="btn-secondary h-7 px-2.5 text-[12px] text-[#D4D4D4] hover:text-[#FAFAFA] flex items-center gap-1.5 cursor-pointer"
+            className="btn-ghost h-8 px-2.5 text-sm inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <TriageIcon name="settings" size={13} className="text-[#A1A1A1]" />
+            <TriageIcon name="settings" size={15} />
             <span>Settings</span>
           </button>
 
@@ -337,9 +329,9 @@ export function EditorView({
                 ? "Pin at least one feedback range first"
                 : "Preview and copy plain-text AI prompt"
             }
-            className="btn-primary h-7 px-3 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] flex items-center gap-1.5 cursor-pointer"
+            className="btn-primary h-8 px-3.5 disabled:opacity-40 disabled:cursor-not-allowed text-sm inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <TriageIcon name="message" size={13} />
+            <TriageIcon name="message" size={15} />
             <span>Prompt Ready</span>
           </button>
         </div>
@@ -347,29 +339,29 @@ export function EditorView({
 
       {/* Optional Error Banner */}
       {error && (
-        <div className="px-4 py-2 bg-[#FF6568]/[0.11] border-b border-[#FF6568]/35 text-[12px] text-[#FAFAFA] flex items-center justify-between gap-3">
+        <div className="px-5 py-2.5 bg-[var(--accent-coral-soft)] border-b border-[var(--accent-coral-border)] text-xs text-[var(--text-primary)] flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 min-w-0">
-            <TriageIcon name="alert" size={14} className="text-[#FF6568] shrink-0" />
+            <TriageIcon name="alert" size={15} className="text-[var(--accent-coral)] shrink-0" />
             <span className="truncate">{error}</span>
           </span>
           <button
             type="button"
             onClick={() => setError(null)}
-            className="text-[11px] text-[#D4D4D4] hover:text-[#FAFAFA] inline-flex items-center gap-1 cursor-pointer shrink-0"
+            className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
           >
-            <TriageIcon name="x" size={12} />
+            <TriageIcon name="x" size={13} />
             <span>Dismiss</span>
           </button>
         </div>
       )}
 
-      {/* Main Workspace: Left (Video + Timeline) | Right (Feedback Sidebar) */}
+      {/* Main Workspace: Left (Video + Timeline) & Right (Feedback Sidebar) */}
       <div className="flex-1 min-h-0 flex">
         {/* Left column */}
         <div className="flex-1 min-w-0 flex flex-col">
           {/* Video Preview Stage */}
-          <div className="flex-1 min-h-0 bg-[#0A0A0A] flex items-center justify-center p-4 overflow-hidden">
-            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-[6px] overflow-hidden border border-white/[0.086] bg-black">
+          <div className="flex-1 min-h-0 bg-[var(--bg-canvas)] flex items-center justify-center p-5 overflow-hidden">
+            <div className="relative max-w-full max-h-full aspect-video flex items-center justify-center rounded-xl overflow-hidden border border-[var(--border-seam)] bg-[var(--bg-stage)] shadow-[var(--shadow-surface)]">
               <video
                 ref={videoRef}
                 src={videoUrl}
@@ -383,49 +375,52 @@ export function EditorView({
             </div>
           </div>
 
-          {/* Transport + Pinning Controls Bar */}
-          <div className="h-11 px-4 bg-[#101010] border-t border-white/[0.086] flex items-center justify-between gap-3 shrink-0">
+          {/* Transport & Pinning Controls Bar */}
+          <div className="min-h-12 px-5 py-2 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex flex-wrap items-center justify-between gap-3 shrink-0">
             {/* Playback controls */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs - 1000)}
                 title="Back 1 second"
-                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Back 1 second"
+                className="h-8 w-8 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] flex items-center justify-center transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
               >
-                <TriageIcon name="skip-back" size={14} />
+                <TriageIcon name="skip-back" size={15} />
               </button>
               <button
                 type="button"
                 onClick={togglePlay}
                 title="Play / Pause (Space)"
-                className="btn-primary h-7 w-7 flex items-center justify-center cursor-pointer"
+                aria-label={isPlaying ? "Pause" : "Play"}
+                className="btn-primary h-8 w-8 flex items-center justify-center cursor-pointer"
               >
                 {isPlaying ? (
-                  <TriageIcon name="pause" size={14} />
+                  <TriageIcon name="pause" size={15} />
                 ) : (
-                  <TriageIcon name="play" size={14} />
+                  <TriageIcon name="play" size={15} />
                 )}
               </button>
               <button
                 type="button"
                 onClick={() => seekTo(currentTimeMs + 1000)}
                 title="Forward 1 second"
-                className="h-7 w-7 rounded-[4px] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078] flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Forward 1 second"
+                className="h-8 w-8 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] flex items-center justify-center transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
               >
-                <TriageIcon name="skip-forward" size={14} />
+                <TriageIcon name="skip-forward" size={15} />
               </button>
 
-              <span className="ml-2 font-mono text-[12px] tabular-nums text-[#FAFAFA]">
+              <span className="ml-1 text-sm tabular-nums text-[var(--text-primary)]">
                 {formatTime(currentTimeMs, true)}{" "}
-                <span className="text-[#737373]">/ {formatTime(durationMs, true)}</span>
+                <span className="text-[var(--text-muted)]">/ {formatTime(durationMs, true)}</span>
               </span>
 
               <button
                 type="button"
                 onClick={cycleSpeed}
                 title="Playback speed"
-                className="btn-secondary ml-1 h-7 px-2 font-mono text-[11px] tabular-nums text-[#D4D4D4] cursor-pointer"
+                className="btn-secondary ml-1 h-8 px-2.5 text-xs tabular-nums text-[var(--text-primary)] cursor-pointer"
               >
                 {SPEEDS[speedIdx]}x
               </button>
@@ -435,62 +430,67 @@ export function EditorView({
                 onClick={() => setLoopRange((v) => !v)}
                 disabled={!selectedRange}
                 title="Loop selected range"
-                className={`h-7 px-2 rounded-[5px] border text-[11px] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-40 ${
+                aria-label="Loop selected range"
+                aria-pressed={loopRange}
+                className={`h-8 w-8 rounded-lg border flex items-center justify-center transition-[background-color,border-color,color,opacity] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer disabled:opacity-40 ${
                   loopRange
-                    ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
-                    : "bg-white/[0.043] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA] hover:bg-white/[0.078]"
+                    ? "bg-[var(--cta-bg)] border-transparent text-[var(--cta-ink)]"
+                    : "bg-[var(--bg-raised)] border-[var(--border-seam)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                 }`}
               >
-                <TriageIcon name="repeat" size={13} />
+                <TriageIcon name="repeat" size={14} />
               </button>
 
-              <span className="mx-1 h-4 w-px bg-white/[0.086]" aria-hidden="true" />
-
               {/* Playback volume & mute control */}
-              <div className="flex items-center gap-1.5">
+              <div className="ml-2 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={toggleMute}
                   title={isEffectivelyMuted ? "Unmute audio" : "Mute audio"}
                   aria-label={isEffectivelyMuted ? "Unmute audio" : "Mute audio"}
                   aria-pressed={isEffectivelyMuted}
-                  className={`h-7 w-7 rounded-[4px] flex items-center justify-center transition-colors cursor-pointer hover:bg-white/[0.078] ${
+                  className={`h-8 w-8 rounded-lg flex items-center justify-center transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer hover:bg-[var(--bg-raised)] ${
                     isEffectivelyMuted
-                      ? "text-[#737373] hover:text-[#FAFAFA]"
-                      : "text-[#A1A1A1] hover:text-[#FAFAFA]"
+                      ? "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  <TriageIcon name={isEffectivelyMuted ? "volume-mute" : "volume"} size={14} />
+                  <TriageIcon name={isEffectivelyMuted ? "volume-mute" : "volume"} size={15} />
                 </button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={effectiveVolume}
-                  onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                  aria-label="Playback volume"
-                  title={`Volume ${volumePct}%`}
-                  style={{
-                    background: `linear-gradient(to right, #e5e5e5 0%, #e5e5e5 ${volumePct}%, #262626 ${volumePct}%, #262626 100%)`,
-                  }}
-                  className="volume-slider w-20 cursor-pointer"
-                />
-                <span className="w-8 text-right font-mono text-[11px] tabular-nums text-[#A1A1A1]">
+                <div className="relative w-20 h-6 flex items-center">
+                  <div className="w-full h-1 rounded-[0.25rem] bg-[var(--slider-track)] overflow-hidden pointer-events-none">
+                    <div
+                      className="h-full bg-[var(--slider-fill)]"
+                      style={{ width: `${volumePct}%` }}
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={effectiveVolume}
+                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                    aria-label="Playback volume"
+                    title={`Volume ${volumePct}%`}
+                    className="volume-slider absolute inset-0 w-full h-full cursor-pointer"
+                  />
+                </div>
+                <span className="w-9 text-right text-xs tabular-nums text-[var(--text-secondary)]">
                   {volumePct}%
                 </span>
               </div>
             </div>
 
             {/* Pin Start / Pin End Controls */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handlePinStart}
-                className={`h-7 px-2.5 rounded-[5px] text-[11px] font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-lg text-xs font-medium border flex items-center gap-2 transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                   pendingStartMs !== null
-                    ? "bg-[#F59E0B]/[0.14] border-[#F59E0B]/45 text-[#FAFAFA]"
-                    : "bg-white/[0.043] hover:bg-white/[0.078] border-white/[0.086] text-[#D4D4D4]"
+                    ? "bg-[var(--accent-amber-soft)] border-[var(--accent-amber-border)] text-[var(--text-primary)]"
+                    : "bg-[var(--bg-raised)] hover:bg-[var(--bg-hover)] border-[var(--border-seam)] text-[var(--text-primary)]"
                 }`}
               >
                 <span>Pin start</span>
@@ -499,7 +499,7 @@ export function EditorView({
               <button
                 type="button"
                 onClick={handlePinEnd}
-                className="btn-secondary h-7 px-2.5 text-[11px] text-[#D4D4D4] flex items-center gap-1.5 cursor-pointer"
+                className="btn-secondary h-8 px-3 text-xs flex items-center gap-2 cursor-pointer"
               >
                 <span>Pin end</span>
                 <span className="kbd">O</span>
@@ -507,7 +507,7 @@ export function EditorView({
             </div>
           </div>
 
-          {/* CapCut-style Matte-Graphite Timeline */}
+          {/* Slim Rail Timeline */}
           <Timeline
             durationMs={durationMs}
             currentTimeMs={currentTimeMs}
@@ -521,11 +521,11 @@ export function EditorView({
         </div>
 
         {/* Right Sidebar: Feedback Notes */}
-        <aside className="w-88 shrink-0 border-l border-white/[0.086] bg-[#101010] flex flex-col">
-          <div className="h-11 px-4 border-b border-white/[0.086] flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] font-semibold text-[#FAFAFA]">Feedback</span>
-              <span className="px-1.5 py-0.5 rounded-[4px] bg-[#202020] border border-white/[0.086] text-[11px] font-mono tabular-nums text-[#A1A1A1]">
+        <aside className="w-[22rem] max-w-[40%] shrink-0 border-l border-[var(--border-seam)] bg-[var(--bg-canvas)] flex flex-col">
+          <div className="min-h-12 px-5 py-2 border-b border-[var(--border-seam)] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-baseline gap-2">
+              <span className="text-sm font-medium text-[var(--text-primary)]">Feedback</span>
+              <span className="text-xs tabular-nums text-[var(--text-muted)]">
                 {draft.ranges.length}
               </span>
             </div>
@@ -538,20 +538,20 @@ export function EditorView({
                   Math.min(durationMs, currentTimeMs + 3000)
                 )
               }
-              className="btn-secondary h-7 px-2.5 text-[11px] inline-flex items-center gap-1 cursor-pointer"
+              className="btn-secondary h-8 px-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <TriageIcon name="plus" size={13} />
+              <TriageIcon name="plus" size={14} />
               <span>Add here</span>
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {draft.ranges.length === 0 ? (
-              <div className="py-12 px-4 text-center text-[12px] text-[#A1A1A1] leading-relaxed">
-                Scrub to a bug moment, press <span className="kbd">I</span> for start and{" "}
-                <span className="kbd">O</span> for end (or click{" "}
-                <strong className="text-[#FAFAFA] font-medium">Add here</strong>) to attach a
-                feedback note.
+              <div className="py-12 px-3 text-center text-xs text-[var(--text-secondary)] leading-relaxed">
+                Scrub to a moment, press <span className="kbd">I</span> for start and{" "}
+                <span className="kbd">O</span> for end, or click{" "}
+                <span className="font-medium text-[var(--text-primary)]">Add here</span> to attach
+                a feedback note.
               </div>
             ) : (
               draft.ranges.map((range, idx) => {
@@ -563,16 +563,19 @@ export function EditorView({
                       setSelectedRangeId(range.id);
                       seekTo(range.startMs);
                     }}
-                    className={`p-3 rounded-[6px] border transition-colors cursor-pointer ${
+                    className={`p-3.5 rounded-xl border transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                       isSelected
-                        ? "bg-[#171717] border-white/[0.24]"
-                        : "bg-[#171717]/60 border-white/[0.086] hover:border-white/[0.149]"
+                        ? "bg-[var(--bg-surface)] border-[var(--border-strong)] shadow-[var(--shadow-surface)]"
+                        : "bg-[var(--bg-surface)]/70 border-[var(--border-seam)] hover:bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="text-[11px] font-mono tabular-nums text-[#FAFAFA] font-medium">
-                        #{idx + 1} · {formatTime(range.startMs, true)} – {formatTime(range.endMs, true)}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                      <div className="flex items-center gap-2 text-xs tabular-nums">
+                        <span className="font-medium text-[var(--text-primary)]">#{idx + 1}</span>
+                        <span className="text-[var(--text-secondary)]">
+                          {formatTime(range.startMs, true)} – {formatTime(range.endMs, true)}
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={(e) => {
@@ -580,14 +583,15 @@ export function EditorView({
                           deleteRange(range.id);
                         }}
                         title="Remove feedback range"
-                        className="p-1 rounded-[4px] text-[#737373] hover:text-[#FF6568] hover:bg-white/[0.043] transition-colors cursor-pointer"
+                        aria-label={`Remove feedback note ${idx + 1}`}
+                        className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--accent-coral)] hover:bg-[var(--bg-raised)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
                       >
-                        <TriageIcon name="trash" size={13} />
+                        <TriageIcon name="trash" size={14} />
                       </button>
                     </div>
 
-                    {/* Optional quick tags */}
-                    <div className="flex items-center gap-1.5 mb-2.5">
+                    {/* Quick tags */}
+                    <div className="flex items-center flex-wrap gap-1.5 mb-2.5">
                       {TAGS.map((tag) => {
                         const active = range.tag === tag;
                         return (
@@ -598,10 +602,10 @@ export function EditorView({
                               e.stopPropagation();
                               updateRange(range.id, { tag: active ? undefined : tag });
                             }}
-                            className={`px-2 py-0.5 rounded-[4px] border text-[11px] font-medium transition-colors cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                               active
-                                ? "bg-[#E5E5E5] border-[#FAFAFA] text-[#0A0A0A]"
-                                : "bg-[#262626] border-white/[0.086] text-[#A1A1A1] hover:text-[#FAFAFA]"
+                                ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                                : "bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                             }`}
                           >
                             {tag}
@@ -616,7 +620,7 @@ export function EditorView({
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => updateRange(range.id, { comment: e.target.value })}
                       placeholder="Describe what went wrong and what should happen instead"
-                      className="w-full rounded-[5px] bg-[#202020] border border-white/[0.086] focus:border-white/[0.24] focus:outline-none px-2.5 py-2 text-[12px] text-[#FAFAFA] placeholder:text-[#737373] resize-y"
+                      className="w-full rounded-lg bg-[var(--bg-raised)] border border-[var(--border-seam)] focus:bg-[var(--bg-surface)] focus:border-[var(--border-focus)] focus:outline-none px-3 py-2 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-y transition-[background-color,border-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
                     />
                   </div>
                 );

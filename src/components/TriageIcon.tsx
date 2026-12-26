@@ -29,6 +29,10 @@ export function TriageIcon({ name, size = 16, className }: TriageIconProps) {
       viewBox="0 0 24 24"
       width={size}
       height={size}
+      style={{
+        width: `calc(${size}px * var(--ui-scale, 1))`,
+        height: `calc(${size}px * var(--ui-scale, 1))`,
+      }}
       fill="none"
       stroke="currentColor"
       strokeWidth={2}

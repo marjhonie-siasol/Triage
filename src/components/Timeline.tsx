@@ -79,9 +79,9 @@ export function Timeline({
   const pendingPct = pendingStartMs !== null ? toPctNum(pendingStartMs) : null;
 
   return (
-    <div className="select-none bg-[#101010] border-t border-white/[0.086] px-4 pt-2 pb-2.5">
+    <div className="select-none bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] px-5 pt-2.5 pb-3">
       {/* Time ruler */}
-      <div className="relative h-4 mb-1 text-[11px] font-mono tabular-nums text-[#737373]">
+      <div className="relative h-4 mb-1 text-[0.7rem] tabular-nums text-[var(--text-muted)]">
         {ticks.map((ms, idx) => (
           <span
             key={idx}
@@ -93,7 +93,7 @@ export function Timeline({
         ))}
       </div>
 
-      {/* Sleek interactive scrub area centered around the slim horizontal rail */}
+      {/* Interactive scrub area centered around the slim horizontal rail */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
@@ -102,10 +102,10 @@ export function Timeline({
         onPointerCancel={handlePointerUp}
         className="relative h-14 cursor-pointer overflow-visible"
       >
-        {/* Base horizontal timeline rail + played progress fill */}
-        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 rounded-full bg-[#262626] overflow-hidden pointer-events-none">
+        {/* Base horizontal timeline rail and played progress fill */}
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-2 rounded-[0.25rem] bg-[var(--rail-track)] overflow-hidden pointer-events-none">
           <div
-            className="h-full bg-white/[0.22]"
+            className="h-full bg-[var(--rail-played)]"
             style={{ width: toPct(currentTimeMs) }}
           />
         </div>
@@ -127,7 +127,7 @@ export function Timeline({
 
           return (
             <div key={range.id}>
-              {/* Compact monochrome label chip seated cleanly above the segment */}
+              {/* Compact label chip seated cleanly above the segment */}
               <button
                 type="button"
                 data-no-scrub="true"
@@ -140,20 +140,20 @@ export function Timeline({
                 onMouseLeave={() =>
                   setHoveredRangeId((prev) => (prev === range.id ? null : prev))
                 }
-                title={`#${idx + 1} · ${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)}`}
+                title={`#${idx + 1} (${formatTime(range.startMs, true)} – ${formatTime(range.endMs, true)})`}
                 style={{ left: `${chipPct}%` }}
-                className={`absolute top-0.5 -translate-x-1/2 h-[17px] px-1.5 rounded-[4px] border text-[10px] font-mono leading-none tabular-nums inline-flex items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
+                className={`absolute top-0.5 -translate-x-1/2 h-[1.125rem] px-1.5 rounded-[0.25rem] border text-[0.6875rem] leading-none tabular-nums inline-flex items-center justify-center whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                   isActive
-                    ? "z-25 bg-[#FAFAFA] border-[#FAFAFA] text-[#0A0A0A] font-semibold"
+                    ? "z-25 bg-[var(--cta-bg)] border-[var(--cta-bg)] text-[var(--cta-ink)] font-medium"
                     : isHovered
-                      ? "z-20 bg-[#2E2E2E] border-white/[0.28] text-[#FAFAFA] font-medium"
-                      : "z-15 bg-[#202020] border-white/[0.149] text-[#D4D4D4] font-medium"
+                      ? "z-20 bg-[var(--bg-hover)] border-[var(--border-strong)] text-[var(--text-primary)] font-medium"
+                      : "z-15 bg-[var(--bg-raised)] border-[var(--border-seam)] text-[var(--text-secondary)] font-medium"
                 }`}
               >
                 #{idx + 1}
               </button>
 
-              {/* Inline segment highlight directly on the h-2 horizontal rail */}
+              {/* Inline segment highlight directly on the horizontal rail */}
               <div
                 onPointerDown={() => onSelectRange(range.id)}
                 onMouseEnter={() => setHoveredRangeId(range.id)}
@@ -161,16 +161,16 @@ export function Timeline({
                   setHoveredRangeId((prev) => (prev === range.id ? null : prev))
                 }
                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                className={`absolute top-1/2 -translate-y-1/2 h-2 rounded-[2px] transition-colors ${
+                className={`absolute top-1/2 -translate-y-1/2 h-2 rounded-[0.125rem] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   isActive
-                    ? "z-20 bg-[#FAFAFA]"
+                    ? "z-20 bg-[var(--rail-segment-active)]"
                     : isHovered
-                      ? "z-15 bg-[#B5B5B5]"
-                      : "z-10 bg-[#8A8A8A]"
+                      ? "z-15 bg-[var(--rail-segment-hover)]"
+                      : "z-10 bg-[var(--rail-segment)]"
                 }`}
               />
 
-              {/* Start resize handle tick (w-1 h-4 inside generous w-3 hit zone) */}
+              {/* Start resize handle tick inside generous hit zone */}
               <div
                 data-no-scrub="true"
                 onPointerDown={(e) => {
@@ -190,17 +190,17 @@ export function Timeline({
                 }`}
               >
                 <span
-                  className={`w-1 h-4 rounded-full shadow-[0_0_0_1px_rgba(10,10,10,0.65)] transition-colors ${
+                  className={`w-1 h-4 rounded-[0.125rem] shadow-[0_0_0_1px_var(--rail-handle-ring)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     isActive
-                      ? "bg-[#FAFAFA]"
+                      ? "bg-[var(--rail-handle-active)]"
                       : isHovered
-                        ? "bg-[#D4D4D4]"
-                        : "bg-[#A1A1A1]"
+                        ? "bg-[var(--rail-handle-hover)]"
+                        : "bg-[var(--rail-handle)]"
                   }`}
                 />
               </div>
 
-              {/* End resize handle tick (w-1 h-4 inside generous w-3 hit zone) */}
+              {/* End resize handle tick inside generous hit zone */}
               <div
                 data-no-scrub="true"
                 onPointerDown={(e) => {
@@ -220,12 +220,12 @@ export function Timeline({
                 }`}
               >
                 <span
-                  className={`w-1 h-4 rounded-full shadow-[0_0_0_1px_rgba(10,10,10,0.65)] transition-colors ${
+                  className={`w-1 h-4 rounded-[0.125rem] shadow-[0_0_0_1px_var(--rail-handle-ring)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     isActive
-                      ? "bg-[#FAFAFA]"
+                      ? "bg-[var(--rail-handle-active)]"
                       : isHovered
-                        ? "bg-[#D4D4D4]"
-                        : "bg-[#A1A1A1]"
+                        ? "bg-[var(--rail-handle-hover)]"
+                        : "bg-[var(--rail-handle)]"
                   }`}
                 />
               </div>
@@ -233,14 +233,14 @@ export function Timeline({
           );
         })}
 
-        {/* Pending start pin indicator when user pressed Pin Start (I) */}
+        {/* Pending start pin indicator when user pressed Pin start (I) */}
         {pendingStartMs !== null && pendingPct !== null && (
           <div
-            className="absolute top-2 bottom-2 w-0.5 -translate-x-1/2 bg-[#F59E0B] pointer-events-none z-25"
+            className="absolute top-2 bottom-2 w-0.5 -translate-x-1/2 bg-[var(--accent-amber)] pointer-events-none z-25"
             style={{ left: `${pendingPct}%` }}
           >
             <span
-              className={`absolute -top-4 px-1.5 py-0.5 rounded-[4px] bg-[#F59E0B] text-[#0A0A0A] text-[10px] font-mono font-semibold leading-none whitespace-nowrap ${
+              className={`absolute -top-4 px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--accent-amber)] text-[var(--accent-amber-ink)] text-[0.6875rem] font-medium tabular-nums leading-none whitespace-nowrap ${
                 pendingPct > 85 ? "right-1.5" : "left-1.5"
               }`}
             >
@@ -251,10 +251,10 @@ export function Timeline({
 
         {/* Vertical Playhead Blade */}
         <div
-          className="absolute top-1 bottom-1 w-0.5 -translate-x-1/2 bg-[#FAFAFA] pointer-events-none z-30"
+          className="absolute top-1 bottom-1 w-0.5 -translate-x-1/2 bg-[var(--playhead)] pointer-events-none z-30"
           style={{ left: toPct(currentTimeMs) }}
         >
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-[1.5px] bg-[#FAFAFA] rotate-45" />
+          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rounded-[0.1rem] bg-[var(--playhead)] rotate-45" />
         </div>
       </div>
     </div>

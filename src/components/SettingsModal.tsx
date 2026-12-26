@@ -52,7 +52,7 @@ function SegmentedControl<T extends string>({
       role="radiogroup"
       aria-labelledby={id}
       aria-label={label}
-      className="grid gap-1 p-1 rounded-[6px] bg-[var(--bg-surface)] border border-[var(--border-subtle)]"
+      className="grid gap-1 p-1 rounded-xl bg-[var(--bg-raised)]"
       style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
     >
       {options.map((option) => {
@@ -64,10 +64,10 @@ function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={selected}
             onClick={() => onSelect(option.value)}
-            className={`h-8 px-3 rounded-[4px] text-[12px] font-medium transition-colors cursor-pointer ${
+            className={`h-9 px-3 rounded-lg text-sm font-medium transition-[background-color,color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
               selected
-                ? "bg-[var(--cta-bg)] text-[var(--cta-ink)] font-semibold"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--btn-secondary-hover)]"
+                ? "bg-[var(--cta-bg)] text-[var(--cta-ink)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             }`}
           >
             {option.label}
@@ -116,14 +116,14 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-5"
+      className="fixed inset-0 z-50 bg-[var(--bg-backdrop)] flex items-center justify-center p-5"
     >
-      <div className="w-full max-w-md rounded-[8px] bg-[var(--bg-overlay)] border border-[var(--border-strong)] text-[var(--text-primary)] flex flex-col overflow-hidden">
+      <div className="w-full max-w-[28rem] max-h-[88vh] rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-strong)] shadow-[var(--shadow-floating)] text-[var(--text-primary)] flex flex-col overflow-hidden">
         {/* Modal Header */}
-        <header className="h-12 px-5 bg-[var(--bg-overlay)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-3 shrink-0">
+        <header className="min-h-14 px-6 py-3 bg-[var(--bg-canvas)] border-b border-[var(--border-seam)] flex items-center justify-between gap-3 shrink-0">
           <h2
             id="settings-modal-title"
-            className="text-[13px] font-semibold text-[var(--text-primary)]"
+            className="text-base font-medium text-[var(--text-primary)]"
           >
             Settings
           </h2>
@@ -133,18 +133,18 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
             onClick={onClose}
             aria-label="Close settings"
             title="Close (Esc)"
-            className="h-7 w-7 rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--btn-secondary-hover)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="h-8 w-8 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] flex items-center justify-center transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer shrink-0"
           >
-            <TriageIcon name="x" size={14} />
+            <TriageIcon name="x" size={16} />
           </button>
         </header>
 
         {/* Settings Controls */}
-        <div className="p-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
           <div className="space-y-2">
             <div
               id="settings-resolution-label"
-              className="text-[12px] font-medium text-[var(--text-primary)]"
+              className="text-sm font-medium text-[var(--text-primary)]"
             >
               Recording resolution
             </div>
@@ -155,15 +155,15 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
               options={resolutionOptions}
               onSelect={(resolution) => onChange({ ...settings, resolution })}
             />
-            <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-              1440p and 2160p recordings produce larger files.
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+              1440p and 2160p recordings produce larger files
             </p>
           </div>
 
           <div className="space-y-2">
             <div
               id="settings-theme-label"
-              className="text-[12px] font-medium text-[var(--text-primary)]"
+              className="text-sm font-medium text-[var(--text-primary)]"
             >
               Theme
             </div>
@@ -179,7 +179,7 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
           <div className="space-y-2">
             <div
               id="settings-ui-size-label"
-              className="text-[12px] font-medium text-[var(--text-primary)]"
+              className="text-sm font-medium text-[var(--text-primary)]"
             >
               UI size
             </div>
@@ -194,15 +194,15 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
         </div>
 
         {/* Modal Footer */}
-        <footer className="px-5 py-3 bg-[var(--bg-overlay)] border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 shrink-0">
-          <span className="text-[11px] text-[var(--text-dim)]">
+        <footer className="px-6 py-4 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-[var(--text-muted)]">
             Changes apply immediately
           </span>
 
           <button
             type="button"
             onClick={onClose}
-            className="btn-secondary h-8 px-3 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="btn-secondary h-9 px-3.5 text-sm cursor-pointer"
           >
             Close
           </button>

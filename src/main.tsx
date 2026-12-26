@@ -4,6 +4,9 @@ import "./index.css";
 import { App } from "./App";
 import { applySettingsToDocument, loadSettings } from "./lib/settings";
 
+if (new URLSearchParams(window.location.search).get("view") === "pill") {
+  document.documentElement.dataset.view = "pill";
+}
 applySettingsToDocument(loadSettings());
 
 createRoot(document.getElementById("root")!).render(
