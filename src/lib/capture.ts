@@ -33,6 +33,8 @@ export interface ActiveRecorder {
 export interface RecordingStatus {
   elapsedMs: number;
   bytesWritten: number;
+  resolution?: RecordingResolution;
+  frameRate?: number;
   /** False when the recording has stopped so a persistent pill resets cleanly. */
   active?: boolean;
 }

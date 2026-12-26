@@ -165,7 +165,7 @@ html[data-ui-size="large"] {
   --ui-scale: 1.27;
 }
 
-/* Keep the fixed 248x44 frameless recording pill crisp and unclipped across all UI sizes */
+/* Keep the fixed 304x44 frameless recording pill crisp and unclipped across all UI sizes */
 html[data-view="pill"] {
   font-size: 15px;
   --ui-scale: 1;

@@ -5,22 +5,45 @@ import { TriageIcon } from "../components/TriageIcon";
 import { formatBytes, formatTime } from "../lib/format";
 import type { RecordingStatus } from "../lib/capture";
 import {
+  createInitialPillStatus,
+  formatResolutionBadge,
+  reducePillStatus,
+  type PillStatusState,
+} from "../lib/pill";
+import {
   applySettingsToDocument,
   listenSettingsChanged,
   loadSettings,
+  type RecordingResolution,
 } from "../lib/settings";
 
 export function RecordingPill() {
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [bytesWritten, setBytesWritten] = useState(0);
+  const initialResolution = loadSettings().resolution;
+  const [status, setStatus] = useState<PillStatusState>(() =>
+    createInitialPillStatus(initialResolution)
+  );
   const [stopping, setStopping] = useState(false);
-  const activeRef = useRef(false);
+
+  const statusRef = useRef<PillStatusState>(status);
+  const settingsResolutionRef = useRef<RecordingResolution>(initialResolution);
   const stoppingRef = useRef(false);
 
   useEffect(() => {
-    applySettingsToDocument(loadSettings());
+    const initial = loadSettings();
+    settingsResolutionRef.current = initial.resolution;
+    applySettingsToDocument(initial);
+
     const unlistenSettingsPromise = listenSettingsChanged((next) => {
+      settingsResolutionRef.current = next.resolution;
       applySettingsToDocument(next);
+      if (!statusRef.current.active) {
+        const updated: PillStatusState = {
+          ...statusRef.current,
+          resolution: formatResolutionBadge(next.resolution),
+        };
+        statusRef.current = updated;
+        setStatus(updated);
+      }
     });
     return () => {
       void unlistenSettingsPromise.then((fn) => fn());
@@ -28,38 +51,39 @@ export function RecordingPill() {
   }, []);
 
   useEffect(() => {
-    // Local clock keeps ticking smoothly while recording; status events keep it in sync
-    // and reset cleanly across multiple start/stop cycles on a persistent pill window.
+    // Local clock keeps ticking smoothly while recording; status events keep it in sync,
+    // enforce monotonic disk byte reads, and reset cleanly across start/stop cycles.
     let offset = Date.now();
     const localTimer = window.setInterval(() => {
-      if (activeRef.current && !stoppingRef.current) {
-        setElapsedMs(Date.now() - offset);
+      if (statusRef.current.active && !stoppingRef.current) {
+        const elapsedMs = Math.max(0, Date.now() - offset);
+        statusRef.current = { ...statusRef.current, elapsedMs };
+        setStatus(statusRef.current);
       }
     }, 500);
 
     const unlistenStatusPromise = listen<RecordingStatus>("triage://recording-status", (event) => {
-      const { elapsedMs: nextElapsed, bytesWritten: nextBytes, active } = event.payload;
-      if (active === false) {
-        activeRef.current = false;
+      const prev = statusRef.current;
+      const next = reducePillStatus(prev, event.payload, settingsResolutionRef.current);
+      statusRef.current = next;
+
+      if (!next.active) {
         stoppingRef.current = false;
-        setElapsedMs(0);
-        setBytesWritten(0);
         setStopping(false);
+        setStatus(next);
         return;
       }
 
-      if (!activeRef.current || (nextElapsed === 0 && nextBytes === 0)) {
+      if (!prev.active || (next.elapsedMs === 0 && next.bytesWritten === 0)) {
         stoppingRef.current = false;
         setStopping(false);
       }
-      activeRef.current = true;
-      offset = Date.now() - nextElapsed;
-      setElapsedMs(nextElapsed);
-      setBytesWritten(typeof nextBytes === "number" ? nextBytes : 0);
+      offset = Date.now() - next.elapsedMs;
+      setStatus(next);
     });
 
     const unlistenStopPromise = listen("triage://stop-recording", () => {
-      if (activeRef.current) {
+      if (statusRef.current.active) {
         stoppingRef.current = true;
         setStopping(true);
       }
@@ -67,8 +91,8 @@ export function RecordingPill() {
 
     return () => {
       window.clearInterval(localTimer);
-      unlistenStatusPromise.then((fn) => fn());
-      unlistenStopPromise.then((fn) => fn());
+      void unlistenStatusPromise.then((fn) => fn());
+      void unlistenStopPromise.then((fn) => fn());
     };
   }, []);
 
@@ -78,23 +102,35 @@ export function RecordingPill() {
     void invoke("request_stop_recording");
   };
 
+  const resolutionBadge = formatResolutionBadge(
+    status.resolution,
+    settingsResolutionRef.current
+  );
+
   return (
     <div
       data-tauri-drag-region
       className="h-full w-full flex items-center justify-between gap-2 pl-3 pr-1.5 rounded-[0.5rem] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)] select-none overflow-hidden"
     >
-      <div data-tauri-drag-region className="flex items-center gap-2 min-w-0 whitespace-nowrap">
+      <div
+        data-tauri-drag-region
+        className="flex items-center gap-2 min-w-0 whitespace-nowrap"
+      >
         <TriageIcon
           name="record"
           size={13}
-          className={stopping ? "text-[var(--text-muted)]" : "text-[var(--accent-coral)]"}
+          className={
+            stopping
+              ? "text-[var(--text-muted)] shrink-0"
+              : "text-[var(--accent-coral)] shrink-0"
+          }
         />
 
         <span
           data-tauri-drag-region
           className="text-xs font-medium tabular-nums text-[var(--text-primary)]"
         >
-          {formatTime(elapsedMs)}
+          {formatTime(status.elapsedMs)}
         </span>
 
         <span
@@ -102,7 +138,14 @@ export function RecordingPill() {
           title="Video data saved to local disk"
           className="text-xs tabular-nums text-[var(--text-secondary)]"
         >
-          {formatBytes(bytesWritten)}
+          {formatBytes(status.bytesWritten)}
+        </span>
+
+        <span
+          data-tauri-drag-region
+          className="px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--bg-raised)] border border-[var(--border-seam)] text-[0.6875rem] font-medium leading-none tabular-nums text-[var(--text-secondary)] shrink-0"
+        >
+          {resolutionBadge}
         </span>
       </div>
 
