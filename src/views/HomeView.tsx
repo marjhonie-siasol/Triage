@@ -141,8 +141,10 @@ export function HomeView({
               <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] mt-1.5 shrink-0" />
               <div>
                 <strong className="font-semibold text-[#FAFAFA]">Local recording setup:</strong>{" "}
-                Choose the screen or window to record in the system dialog. Triage saves an MP4
-                video (WebM fallback) directly to{" "}
+                Choose the screen or window to record in the system dialog. Check{" "}
+                <strong className="text-[#FAFAFA]">&ldquo;Share system audio&rdquo;</strong> in the
+                picker to capture computer audio — never your microphone. Triage saves an MP4 video
+                (WebM fallback) directly to{" "}
                 <span className="font-mono text-[#FAFAFA]">Videos\Triage\Sessions</span> on your
                 local disk (nothing is shared or uploaded) and opens it in the Editor as soon as
                 you click <strong className="text-[#FAFAFA]">Stop</strong>.
@@ -170,7 +172,9 @@ export function HomeView({
                   TRIAGE
                 </h1>
                 <p className="text-[13px] text-[#A1A1A1] leading-relaxed max-w-lg mb-6">
-                  Record any screen or window silently as MP4 (WebM fallback) directly into{" "}
+                  Record any screen or window locally as MP4 (WebM fallback) — with optional system
+                  audio when <strong className="font-medium text-[#FAFAFA]">Share system audio</strong>{" "}
+                  is checked in the picker (never your microphone) — directly into{" "}
                   <span className="font-mono text-[#D4D4D4]">
                     Videos\Triage\Sessions\triage_MM-DD-YYYY_hh-mm-ssPM.mp4
                   </span>{" "}
@@ -196,10 +200,11 @@ export function HomeView({
                 <div className="p-4">
                   <div className="flex items-center gap-1.5 text-[12px] font-medium text-[#FAFAFA]">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#FF6568]" />
-                    <span>1. Record silently</span>
+                    <span>1. Record locally</span>
                   </div>
                   <p className="mt-1 text-[11px] text-[#A1A1A1] leading-relaxed">
-                    Capture locally as MP4 (WebM fallback) in{" "}
+                    Capture locally as MP4 (WebM fallback) with optional system audio (never your
+                    microphone) in{" "}
                     <span className="font-mono text-[#D4D4D4]">Videos\Triage\Sessions</span> with a
                     coral border and floating Stop pill.
                   </p>
