@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { TriageIcon } from "../components/TriageIcon";
-import { formatBytes, formatTime } from "../lib/format";
+import { formatBytes, formatSystemAudioLabel, formatTime } from "../lib/format";
 import type { FrameRate, RecordingResolution } from "../lib/settings";
 
 interface RecordingViewProps {
@@ -102,7 +102,7 @@ export function RecordingView({
             <div className="mt-1 flex items-center justify-center flex-wrap gap-4 text-xs tabular-nums text-[var(--text-muted)]">
               <span>{resolution}</span>
               <span>{frameRate} fps</span>
-              <span>{systemAudio ? "System audio on" : "System audio off"}</span>
+              <span>{formatSystemAudioLabel(systemAudio)}</span>
             </div>
           </div>
 

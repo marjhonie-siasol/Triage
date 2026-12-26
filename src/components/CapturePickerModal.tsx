@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatMonitorDimensions,
+  formatMonitorRole,
   listCaptureSources,
   type CaptureSourceKind,
   type CaptureSources,
 } from "../lib/capture";
+import { formatSystemAudioLabel } from "../lib/format";
 import type { TriageSettings } from "../lib/settings";
 import { TriageIcon } from "./TriageIcon";
 
@@ -234,11 +236,15 @@ export function CapturePickerModal({
                         <span className="text-sm font-medium text-[var(--text-primary)] truncate">
                           {monitor.name}
                         </span>
-                        {monitor.isPrimary && (
-                          <span className="px-2 py-0.5 rounded-md bg-[var(--bg-raised)] border border-[var(--border-seam)] text-xs text-[var(--text-secondary)] shrink-0">
-                            Primary
-                          </span>
-                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-md border text-xs shrink-0 ${
+                            monitor.isPrimary
+                              ? "bg-[var(--bg-raised)] border-[var(--border-strong)] text-[var(--text-primary)] font-medium"
+                              : "bg-[var(--bg-canvas)] border-[var(--border-seam)] text-[var(--text-secondary)]"
+                          }`}
+                        >
+                          {formatMonitorRole(monitor.isPrimary)}
+                        </span>
                       </div>
 
                       <span className="text-xs tabular-nums text-[var(--text-muted)] shrink-0">
@@ -308,7 +314,7 @@ export function CapturePickerModal({
           <div className="flex items-center flex-wrap gap-4 text-xs tabular-nums text-[var(--text-muted)]">
             <span>{settings.resolution}</span>
             <span>{settings.frameRate} fps</span>
-            <span>{settings.systemAudio ? "System audio on" : "System audio off"}</span>
+            <span>{formatSystemAudioLabel(settings.systemAudio)}</span>
           </div>
 
           <button

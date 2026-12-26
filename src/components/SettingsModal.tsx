@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { formatSystemAudioState } from "../lib/format";
 import {
   FRAME_RATES,
   RECORDING_RESOLUTIONS,
@@ -104,8 +105,8 @@ export function SettingsModal({ settings, onChange, onClose }: SettingsModalProp
   }));
 
   const systemAudioOptions: SegmentedOption<"on" | "off">[] = [
-    { value: "on", label: "On" },
-    { value: "off", label: "Off" },
+    { value: "on", label: formatSystemAudioState(true) },
+    { value: "off", label: formatSystemAudioState(false) },
   ];
 
   const themeOptions: SegmentedOption<ThemeMode>[] = THEME_MODES.map((mode) => ({

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildStartRecordingArgs,
   formatMonitorDimensions,
+  formatMonitorRole,
   mergeMonotonicBytes,
   normalizeCaptureSources,
   type CaptureSources,
@@ -62,6 +63,11 @@ test("mergeMonotonicBytes enforces strictly non-decreasing non-negative telemetr
   assert.equal(mergeMonotonicBytes(4096, undefined), 4096);
   assert.equal(mergeMonotonicBytes(-10, -20), 0);
   assert.equal(mergeMonotonicBytes(4096, 1_500_000), 1_500_000);
+});
+
+test("formatMonitorRole labels primary displays Main and non-primary displays External", () => {
+  assert.equal(formatMonitorRole(true), "Main");
+  assert.equal(formatMonitorRole(false), "External");
 });
 
 test("formatMonitorDimensions renders clean pixel dimensions", () => {
@@ -142,11 +148,16 @@ test("normalizeCaptureSources orders primary monitor first and filters invalid e
 
   const normalized = normalizeCaptureSources(raw);
   assert.deepEqual(
-    normalized.monitors.map((m) => ({ id: m.id, name: m.name, isPrimary: m.isPrimary })),
+    normalized.monitors.map((m) => ({
+      id: m.id,
+      name: m.name,
+      isPrimary: m.isPrimary,
+      role: formatMonitorRole(m.isPrimary),
+    })),
     [
-      { id: "monitor:primary", name: "Display 1", isPrimary: true },
-      { id: "monitor:left", name: "Display 3", isPrimary: false },
-      { id: "monitor:right", name: "Display 2", isPrimary: false },
+      { id: "monitor:primary", name: "Display 1", isPrimary: true, role: "Main" },
+      { id: "monitor:left", name: "Display 3", isPrimary: false, role: "External" },
+      { id: "monitor:right", name: "Display 2", isPrimary: false, role: "External" },
     ]
   );
 

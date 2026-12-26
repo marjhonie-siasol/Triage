@@ -133,6 +133,15 @@ export function mergeMonotonicBytes(previousBytes: number, nextBytes: unknown): 
   return Math.max(safePrev, safeNext);
 }
 
+export type MonitorRoleLabel = "Main" | "External";
+
+/**
+ * Formats a display's role badge for the capture picker (`Main` for primary, `External` otherwise).
+ */
+export function formatMonitorRole(isPrimary: boolean): MonitorRoleLabel {
+  return isPrimary ? "Main" : "External";
+}
+
 /**
  * Formats monitor physical dimensions cleanly for the capture picker (e.g. `1920 × 1080`).
  */
