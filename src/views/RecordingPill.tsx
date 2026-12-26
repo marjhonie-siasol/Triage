@@ -6,7 +6,9 @@ import { formatBytes, formatTime } from "../lib/format";
 import type { RecordingStatus } from "../lib/capture";
 import {
   createInitialPillStatus,
+  formatPillFrameRate,
   formatResolutionBadge,
+  normalizePillFrameRate,
   reducePillStatus,
   type PillStatusState,
 } from "../lib/pill";
@@ -14,32 +16,37 @@ import {
   applySettingsToDocument,
   listenSettingsChanged,
   loadSettings,
+  type FrameRate,
   type RecordingResolution,
 } from "../lib/settings";
 
 export function RecordingPill() {
-  const initialResolution = loadSettings().resolution;
+  const initialSettings = loadSettings();
   const [status, setStatus] = useState<PillStatusState>(() =>
-    createInitialPillStatus(initialResolution)
+    createInitialPillStatus(initialSettings.resolution, initialSettings.frameRate)
   );
   const [stopping, setStopping] = useState(false);
 
   const statusRef = useRef<PillStatusState>(status);
-  const settingsResolutionRef = useRef<RecordingResolution>(initialResolution);
+  const settingsResolutionRef = useRef<RecordingResolution>(initialSettings.resolution);
+  const settingsFrameRateRef = useRef<FrameRate>(initialSettings.frameRate);
   const stoppingRef = useRef(false);
 
   useEffect(() => {
     const initial = loadSettings();
     settingsResolutionRef.current = initial.resolution;
+    settingsFrameRateRef.current = initial.frameRate;
     applySettingsToDocument(initial);
 
     const unlistenSettingsPromise = listenSettingsChanged((next) => {
       settingsResolutionRef.current = next.resolution;
+      settingsFrameRateRef.current = next.frameRate;
       applySettingsToDocument(next);
       if (!statusRef.current.active) {
         const updated: PillStatusState = {
           ...statusRef.current,
           resolution: formatResolutionBadge(next.resolution),
+          frameRate: normalizePillFrameRate(next.frameRate),
         };
         statusRef.current = updated;
         setStatus(updated);
@@ -64,7 +71,12 @@ export function RecordingPill() {
 
     const unlistenStatusPromise = listen<RecordingStatus>("triage://recording-status", (event) => {
       const prev = statusRef.current;
-      const next = reducePillStatus(prev, event.payload, settingsResolutionRef.current);
+      const next = reducePillStatus(
+        prev,
+        event.payload,
+        settingsResolutionRef.current,
+        settingsFrameRateRef.current
+      );
       statusRef.current = next;
 
       if (!next.active) {
@@ -109,6 +121,10 @@ export function RecordingPill() {
     status.resolution,
     settingsResolutionRef.current
   );
+  const frameRateBadge = formatPillFrameRate(
+    status.frameRate,
+    settingsFrameRateRef.current
+  );
 
   return (
     <div
@@ -131,7 +147,7 @@ export function RecordingPill() {
 
         <span
           data-tauri-drag-region
-          className="text-xs font-medium tabular-nums text-[var(--text-primary)]"
+          className="text-xs font-medium tabular-nums text-[var(--text-primary)] shrink-0"
         >
           {formatTime(status.elapsedMs)}
         </span>
@@ -139,17 +155,26 @@ export function RecordingPill() {
         <span
           data-tauri-drag-region
           title="Video data saved to local disk"
-          className="text-xs tabular-nums text-[var(--text-secondary)]"
+          className="text-xs tabular-nums text-[var(--text-secondary)] shrink-0"
         >
           {formatBytes(status.bytesWritten)}
         </span>
 
-        <span
-          data-tauri-drag-region
-          className="px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--bg-raised)] border border-[var(--border-seam)] text-[0.6875rem] font-medium leading-none tabular-nums text-[var(--text-secondary)] shrink-0"
-        >
-          {resolutionBadge}
-        </span>
+        <div data-tauri-drag-region className="flex items-center gap-1 shrink-0">
+          <span
+            data-tauri-drag-region
+            className="px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--bg-raised)] border border-[var(--border-seam)] text-[0.6875rem] font-medium leading-none tabular-nums text-[var(--text-secondary)] shrink-0"
+          >
+            {resolutionBadge}
+          </span>
+
+          <span
+            data-tauri-drag-region
+            className="px-1.5 py-0.5 rounded-[0.25rem] bg-[var(--bg-raised)] border border-[var(--border-seam)] text-[0.6875rem] font-medium leading-none tabular-nums text-[var(--text-secondary)] shrink-0"
+          >
+            {frameRateBadge}
+          </span>
+        </div>
       </div>
 
       <button

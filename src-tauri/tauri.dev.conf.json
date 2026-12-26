@@ -19,7 +19,7 @@
         "label": "recording-pill",
         "title": "Triage recording",
         "url": "index.html?view=pill",
-        "width": 304,
+        "width": 364,
         "height": 44,
         "visible": false,
         "transparent": true,

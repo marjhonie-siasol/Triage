@@ -20,8 +20,13 @@ const BEZEL_LOGICAL_BAND: f64 = 12.0;
 const BEZEL_MIN_PHYS_BAND: u32 = 6;
 const BEZEL_MAX_PHYS_BAND: u32 = 48;
 
+/// Soft translucent peak opacity (~62%) at the outer screen edge so the bezel glows cleanly
+/// without forming an opaque solid bar.
+pub const BEZEL_MAX_ALPHA: u8 = 158;
+const BEZEL_FALLOFF_EXPONENT: f64 = 1.6;
+
 /// Logical dimensions and top offset of the floating recording pill (synced with `tauri*.conf.json`).
-pub const PILL_WIDTH: f64 = 304.0;
+pub const PILL_WIDTH: f64 = 364.0;
 pub const PILL_HEIGHT: f64 = 44.0;
 const PILL_TOP_MARGIN: f64 = 18.0;
 
@@ -52,7 +57,6 @@ pub struct EdgeRect {
 pub struct BezelSpec {
     pub rects: [EdgeRect; 4],
     pub thickness: u32,
-    pub core_px: u32,
 }
 
 /// Normalizes a monitor DPI scale factor to a safe positive finite value.
@@ -83,16 +87,6 @@ pub fn bezel_band_thickness(monitor_width: u32, monitor_height: u32, scale: f64)
     } else {
         scaled.min(max_half).max(1)
     }
-}
-
-/// Computes the crisp outer bezel core width (`1–3` physical pixels depending on DPI).
-pub fn bezel_core_px(thickness: u32, scale: f64) -> u32 {
-    if thickness <= 1 {
-        return 1;
-    }
-    let scale = sanitize_scale_factor(scale);
-    let desired = (scale.round() as u32).clamp(1, 3);
-    desired.min(thickness.saturating_sub(1)).max(1)
 }
 
 /// Physical-pixel rects for the top, bottom, left, and right bezel glow bands.
@@ -142,36 +136,28 @@ pub fn bezel_spec_for_monitor(bounds: MonitorBounds) -> BezelSpec {
     let width = bounds.width.max(1);
     let height = bounds.height.max(1);
     let thickness = bezel_band_thickness(width, height, scale);
-    let core_px = bezel_core_px(thickness, scale);
     let rects = edge_rects(bounds.x, bounds.y, width, height, thickness);
-    BezelSpec {
-        rects,
-        thickness,
-        core_px,
-    }
+    BezelSpec { rects, thickness }
 }
 
-/// Computes the alpha (`0..=255`) at `dist` physical pixels inward from the nearest outer screen edge.
-/// - `dist < core_px`: crisp `255` coral-red on the outermost bezel edge
-/// - `core_px <= dist < thickness - 1`: smooth quadratic falloff inward
+/// Computes the alpha (`0..=BEZEL_MAX_ALPHA`) at `dist` physical pixels inward from the nearest
+/// outer screen edge.
+/// - `dist == 0`: soft translucent `BEZEL_MAX_ALPHA` (~62% opacity) at the outermost pixel
+/// - `0 < dist < thickness - 1`: smooth, continuous monotonic falloff straight from the outer edge
 /// - `dist >= thickness - 1` (for `thickness > 1`): strictly `0` (completely transparent)
-pub fn bezel_alpha(dist: u32, thickness: u32, core_px: u32) -> u8 {
+pub fn bezel_alpha(dist: u32, thickness: u32) -> u8 {
     if thickness <= 1 {
-        return 255;
+        return if dist == 0 { BEZEL_MAX_ALPHA } else { 0 };
     }
     let last = thickness - 1;
     if dist >= last {
         return 0;
     }
-    let core = core_px.clamp(1, last);
-    if dist < core {
-        return 255;
-    }
-    let fade_start = core - 1;
-    let span = (last - fade_start) as f64;
-    let u = ((dist - fade_start) as f64 / span).clamp(0.0, 1.0);
-    let falloff = (1.0 - u) * (1.0 - u);
-    (falloff * 255.0).round().clamp(0.0, 255.0) as u8
+    let u = (dist as f64 / last as f64).clamp(0.0, 1.0);
+    let falloff = (1.0 - u).powf(BEZEL_FALLOFF_EXPONENT);
+    (falloff * BEZEL_MAX_ALPHA as f64)
+        .round()
+        .clamp(0.0, BEZEL_MAX_ALPHA as f64) as u8
 }
 
 /// Encodes `(r, g, b, alpha)` into Win32 32-bit premultiplied BGRA byte order (`[B, G, R, A]`)
@@ -221,7 +207,6 @@ pub fn fill_band_bgra(
     band_w: u32,
     band_h: u32,
     thickness: u32,
-    core_px: u32,
     out: &mut [u8],
 ) {
     let t = thickness.max(1) as usize;
@@ -237,7 +222,7 @@ pub fn fill_band_bgra(
     let mut lut = [[0u8; 4]; BEZEL_MAX_PHYS_BAND as usize + 1];
     let lut_len = t.min(lut.len());
     for (d, slot) in lut.iter_mut().take(lut_len).enumerate() {
-        let alpha = bezel_alpha(d as u32, thickness.max(1), core_px);
+        let alpha = bezel_alpha(d as u32, thickness.max(1));
         *slot = premultiply_bgra(CORAL_R, CORAL_G, CORAL_B, alpha);
     }
 
@@ -248,7 +233,7 @@ pub fn fill_band_bgra(
             let pixel = if dist < lut_len {
                 lut[dist]
             } else {
-                let alpha = bezel_alpha(dist as u32, thickness.max(1), core_px);
+                let alpha = bezel_alpha(dist as u32, thickness.max(1));
                 premultiply_bgra(CORAL_R, CORAL_G, CORAL_B, alpha)
             };
             out[offset..offset + 4].copy_from_slice(&pixel);
@@ -264,10 +249,9 @@ pub fn render_band_bgra(
     band_w: u32,
     band_h: u32,
     thickness: u32,
-    core_px: u32,
 ) -> Vec<u8> {
     let mut buf = vec![0u8; (band_w as usize) * (band_h as usize) * 4];
-    fill_band_bgra(side, band_w, band_h, thickness, core_px, &mut buf);
+    fill_band_bgra(side, band_w, band_h, thickness, &mut buf);
     buf
 }
 
@@ -552,7 +536,6 @@ mod native_border {
         side: BandSide,
         rect: EdgeRect,
         thickness: u32,
-        core_px: u32,
     ) -> Result<(), String> {
         let screen_dc = ScreenDcGuard(GetDC(null_mut()));
         if screen_dc.0.is_null() {
@@ -612,7 +595,7 @@ mod native_border {
             .and_then(|px| px.checked_mul(4))
             .ok_or_else(|| "Bezel DIB dimensions overflowed usize".to_string())?;
         let slice = std::slice::from_raw_parts_mut(bits as *mut u8, byte_len);
-        fill_band_bgra(side, rect.width, rect.height, thickness, core_px, slice);
+        fill_band_bgra(side, rect.width, rect.height, thickness, slice);
 
         let dst_pt = POINT {
             x: rect.x,
@@ -692,7 +675,7 @@ mod native_border {
                     side
                 );
             }
-            if let Err(err) = upload_layered_band(hwnd, side, rect, spec.thickness, spec.core_px) {
+            if let Err(err) = upload_layered_band(hwnd, side, rect, spec.thickness) {
                 destroy_strips(strips);
                 return Err(err);
             }
@@ -964,32 +947,56 @@ mod tests {
     }
 
     #[test]
-    fn bezel_alpha_is_crisp_at_outer_edge_monotonic_and_zero_at_inner_edge() {
-        for (thickness, core) in [(6, 1), (12, 1), (15, 1), (18, 2), (24, 2), (36, 3)] {
-            // Outermost bezel core is crisp 255.
-            for d in 0..core {
-                assert_eq!(
-                    bezel_alpha(d, thickness, core),
-                    255,
-                    "outer core d={d} should be 255 (t={thickness}, core={core})"
-                );
-            }
+    fn bezel_alpha_has_soft_translucent_peak_strict_monotonic_decay_and_zero_inner_edge() {
+        assert!(
+            (120..255).contains(&BEZEL_MAX_ALPHA),
+            "BEZEL_MAX_ALPHA ({BEZEL_MAX_ALPHA}) must be softly translucent (120 <= peak < 255)"
+        );
+
+        // Degenerate 1px band still respects translucent peak and zero outside.
+        assert_eq!(bezel_alpha(0, 1), BEZEL_MAX_ALPHA);
+        assert_eq!(bezel_alpha(1, 1), 0);
+
+        // Typical DPI band thicknesses decay strictly monotonically at every single pixel step.
+        for thickness in [6u32, 12, 15, 18, 24, 36] {
+            let peak = bezel_alpha(0, thickness);
+            assert_eq!(peak, BEZEL_MAX_ALPHA);
+            assert!(
+                (120..255).contains(&peak),
+                "outer peak {peak} must be softly translucent (t={thickness})"
+            );
+
             // Inner boundary is strictly 0% transparent.
             assert_eq!(
-                bezel_alpha(thickness - 1, thickness, core),
+                bezel_alpha(thickness - 1, thickness),
                 0,
-                "inner edge must be 0% transparent (t={thickness}, core={core})"
+                "inner edge must be 0% transparent (t={thickness})"
             );
-            assert_eq!(bezel_alpha(thickness + 5, thickness, core), 0);
+            assert_eq!(bezel_alpha(thickness + 5, thickness), 0);
 
-            // Strictly non-increasing across the band.
-            let mut prev = 255u8;
-            for d in 0..thickness {
-                let cur = bezel_alpha(d, thickness, core);
+            // Strict monotonic decay from dist = 0 right down to dist = thickness - 1.
+            let mut prev = peak;
+            for d in 1..thickness {
+                let cur = bezel_alpha(d, thickness);
                 assert!(
-                    cur <= prev,
-                    "alpha increased at d={d}: {cur} > {prev} (t={thickness}, core={core})"
+                    cur < prev,
+                    "alpha must strictly decrease at d={d}: {cur} >= {prev} (t={thickness})"
                 );
+                prev = cur;
+            }
+        }
+
+        // Across the entire supported range up to BEZEL_MAX_PHYS_BAND, falloff starts immediately
+        // at dist = 1 and remains non-increasing down to 0 at thickness - 1.
+        for thickness in 2..=BEZEL_MAX_PHYS_BAND {
+            let peak = bezel_alpha(0, thickness);
+            assert_eq!(peak, BEZEL_MAX_ALPHA);
+            assert!(bezel_alpha(1, thickness) < peak);
+            assert_eq!(bezel_alpha(thickness - 1, thickness), 0);
+            let mut prev = peak;
+            for d in 1..thickness {
+                let cur = bezel_alpha(d, thickness);
+                assert!(cur <= prev, "alpha increased at d={d} (t={thickness})");
                 prev = cur;
             }
         }
@@ -1000,46 +1007,25 @@ mod tests {
         let width = 320u32;
         let height = 200u32;
         let thickness = 12u32;
-        let core_px = 2u32;
         let [top_r, bot_r, left_r, right_r] = edge_rects(0, 0, width, height, thickness);
 
-        let top = render_band_bgra(BandSide::Top, top_r.width, top_r.height, thickness, core_px);
-        let bot = render_band_bgra(
-            BandSide::Bottom,
-            bot_r.width,
-            bot_r.height,
-            thickness,
-            core_px,
-        );
-        let left = render_band_bgra(
-            BandSide::Left,
-            left_r.width,
-            left_r.height,
-            thickness,
-            core_px,
-        );
-        let right = render_band_bgra(
-            BandSide::Right,
-            right_r.width,
-            right_r.height,
-            thickness,
-            core_px,
-        );
+        let top = render_band_bgra(BandSide::Top, top_r.width, top_r.height, thickness);
+        let bot = render_band_bgra(BandSide::Bottom, bot_r.width, bot_r.height, thickness);
+        let left = render_band_bgra(BandSide::Left, left_r.width, left_r.height, thickness);
+        let right = render_band_bgra(BandSide::Right, right_r.width, right_r.height, thickness);
 
         let px = |buf: &[u8], w: u32, x: u32, y: u32| -> [u8; 4] {
             let idx = ((y * w + x) * 4) as usize;
             [buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3]]
         };
 
-        // All 4 outer corners are crisp opaque coral-red (#FF6568).
-        let opaque_coral = [CORAL_B, CORAL_G, CORAL_R, 255];
-        assert_eq!(px(&top, top_r.width, 0, 0), opaque_coral);
-        assert_eq!(px(&top, top_r.width, width - 1, 0), opaque_coral);
-        assert_eq!(px(&bot, bot_r.width, 0, thickness - 1), opaque_coral);
-        assert_eq!(
-            px(&bot, bot_r.width, width - 1, thickness - 1),
-            opaque_coral
-        );
+        // All 4 outer corners are softly translucent premultiplied coral-red (never opaque 255).
+        let peak_coral = premultiply_bgra(CORAL_R, CORAL_G, CORAL_B, BEZEL_MAX_ALPHA);
+        assert!(peak_coral[3] < 255 && peak_coral[3] >= 120);
+        assert_eq!(px(&top, top_r.width, 0, 0), peak_coral);
+        assert_eq!(px(&top, top_r.width, width - 1, 0), peak_coral);
+        assert_eq!(px(&bot, bot_r.width, 0, thickness - 1), peak_coral);
+        assert_eq!(px(&bot, bot_r.width, width - 1, thickness - 1), peak_coral);
 
         // Inner boundary facing screen center is completely transparent [0,0,0,0] on all 4 sides.
         assert_eq!(px(&top, top_r.width, width / 2, thickness - 1), [0, 0, 0, 0]);
@@ -1079,11 +1065,12 @@ mod tests {
             );
         }
 
-        // Verify premultiplied invariants across every rendered pixel in all 4 bands.
+        // Verify premultiplied invariants and translucent ceiling across every rendered pixel.
         for buf in [&top, &bot, &left, &right] {
             for chunk in buf.chunks_exact(4) {
                 let [b, g, r, a] = [chunk[0], chunk[1], chunk[2], chunk[3]];
                 assert!(b <= a && g <= a && r <= a);
+                assert!(a <= BEZEL_MAX_ALPHA);
             }
         }
     }
@@ -1156,7 +1143,6 @@ mod tests {
         for m in monitors {
             let spec = bezel_spec_for_monitor(m);
             assert!(spec.thickness >= 1 && spec.thickness <= BEZEL_MAX_PHYS_BAND);
-            assert!(spec.core_px >= 1 && spec.core_px <= spec.thickness);
 
             // Positive dims & zero overlap across all 4 bands.
             for (i, band) in spec.rects.iter().enumerate() {
@@ -1206,26 +1192,54 @@ mod tests {
 
     #[test]
     fn pill_position_centers_horizontally_across_scale_and_offsets() {
-        // 1920x1080 @ 1.0x -> pill_w_phys = 304, (1920 - 304) / 2 = 808, y = 18
+        // 1920x1080 @ 1.0x -> pill_w_phys = 364, (1920 - 364) / 2 = 778, y = 18
         assert_eq!(
             pill_position(0, 0, 1920, 1.0),
-            PhysicalPosition::new(808, 18)
+            PhysicalPosition::new(778, 18)
         );
-        // 3840x2160 @ 1.5x -> pill_w_phys = 456, (3840 - 456) / 2 = 1692, y = 27
+        // 3840x2160 @ 1.5x -> pill_w_phys = 546, (3840 - 546) / 2 = 1647, y = 27
         assert_eq!(
             pill_position(0, 0, 3840, 1.5),
-            PhysicalPosition::new(1692, 27)
+            PhysicalPosition::new(1647, 27)
         );
-        // Secondary offset monitor at (-2560, 120) width 2560 @ 2.0x -> pill_w_phys = 608, x = -2560 + 976 = -1584, y = 156
+        // Secondary offset monitor at (-2560, 120) width 2560 @ 2.0x -> pill_w_phys = 728, x = -2560 + 916 = -1644, y = 156
         assert_eq!(
             pill_position(-2560, 120, 2560, 2.0),
-            PhysicalPosition::new(-1584, 156)
+            PhysicalPosition::new(-1644, 156)
         );
-        // Ultrawide 3440x1440 @ 1.0x -> (3440 - 304) / 2 = 1568, y = 18
+        // Ultrawide 3440x1440 @ 1.0x -> (3440 - 364) / 2 = 1538, y = 18
         assert_eq!(
             pill_position(1920, 0, 3440, 1.0),
-            PhysicalPosition::new(1920 + 1568, 18)
+            PhysicalPosition::new(1920 + 1538, 18)
         );
+    }
+
+    #[test]
+    fn pill_dimensions_stay_synced_with_tauri_configs() {
+        for (name, raw) in [
+            ("tauri.conf.json", include_str!("../tauri.conf.json")),
+            ("tauri.dev.conf.json", include_str!("../tauri.dev.conf.json")),
+        ] {
+            let parsed: serde_json::Value =
+                serde_json::from_str(raw).unwrap_or_else(|e| panic!("parse {name}: {e}"));
+            let windows = parsed["app"]["windows"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{name} missing app.windows"));
+            let pill = windows
+                .iter()
+                .find(|w| w["label"].as_str() == Some(PILL_LABEL))
+                .unwrap_or_else(|| panic!("{name} missing {PILL_LABEL} window"));
+            assert_eq!(
+                pill["width"].as_f64(),
+                Some(PILL_WIDTH),
+                "{name} pill width out of sync with overlay::PILL_WIDTH"
+            );
+            assert_eq!(
+                pill["height"].as_f64(),
+                Some(PILL_HEIGHT),
+                "{name} pill height out of sync with overlay::PILL_HEIGHT"
+            );
+        }
     }
 
     #[cfg(windows)]

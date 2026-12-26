@@ -19,5 +19,6 @@ export interface SessionData {
   thumbPath?: string | null;
   resolution?: RecordingResolution | null;
   frameRate?: FrameRate | null;
+  systemAudio?: boolean | null;
   ranges: FeedbackRange[];
 }
