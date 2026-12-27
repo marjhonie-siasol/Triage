@@ -3,9 +3,13 @@ export const GITHUB_RELEASES_API_URL =
 export const GITHUB_RELEASES_PAGE_URL =
   "https://github.com/marjhonie-siasol/Triage/releases";
 export const UPDATE_CHECK_INITIAL_DELAY_MS = 2_000;
-export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
-export const UPDATE_FOCUS_COOLDOWN_MS = 15 * 60 * 1000;
+export const UPDATE_CHECK_INTERVAL_MS = 90_000;
+export const UPDATE_FOCUS_COOLDOWN_MS = 60_000;
 export const UPDATE_FETCH_TIMEOUT_MS = 6_000;
+export const UPDATE_RATE_LIMIT_MIN_MS = 60_000;
+export const UPDATE_RATE_LIMIT_FALLBACK_MS = 15 * 60 * 1000;
+export const UPDATE_RATE_LIMIT_MAX_MS = 60 * 60 * 1000;
+export const SEEN_UPDATE_VERSION_KEY = "triage.updates.seenVersion";
 
 const RELEASES_PAGE_URL_TRAILING_SLASH = `${GITHUB_RELEASES_PAGE_URL}/`;
 const RELEASES_TAG_PREFIX = `${GITHUB_RELEASES_PAGE_URL}/tag/`;
@@ -52,10 +56,24 @@ export interface UpdateInfo {
   title: string;
 }
 
+export interface CheckForUpdateOptions {
+  etag?: string | null;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  nowMs?: number;
+}
+
 export type UpdateCheckResult =
-  | { status: "update"; update: UpdateInfo }
-  | { status: "up-to-date" }
-  | { status: "error" };
+  | {
+      status: "update";
+      update: UpdateInfo;
+      etag: string | null;
+      retryAfterMs?: number;
+    }
+  | { status: "up-to-date"; etag: string | null; retryAfterMs?: number }
+  | { status: "not-modified"; etag: string | null; retryAfterMs?: number }
+  | { status: "rate-limited"; retryAfterMs: number; etag: string | null }
+  | { status: "error"; etag?: string | null };
 
 export function parseSemver(raw: string): SemverVersion | null {
   if (typeof raw !== "string") {
@@ -155,6 +173,83 @@ function formatSemver(version: SemverVersion): string {
     return `${base}-${version.prerelease.join(".")}`;
   }
   return base;
+}
+
+function getDefaultStorage(): Storage | null {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return null;
+}
+
+export function loadSeenUpdateVersion(
+  storage?: Pick<Storage, "getItem"> | null
+): string | null {
+  const target = storage === undefined ? getDefaultStorage() : storage;
+  if (!target) {
+    return null;
+  }
+
+  try {
+    const raw = target.getItem(SEEN_UPDATE_VERSION_KEY);
+    if (typeof raw !== "string") {
+      return null;
+    }
+    const parsed = parseSemver(raw);
+    return parsed ? formatSemver(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSeenUpdateVersion(
+  version: string,
+  storage?: Pick<Storage, "setItem"> | null
+): void {
+  const parsed = parseSemver(version);
+  if (!parsed) {
+    return;
+  }
+
+  const target = storage === undefined ? getDefaultStorage() : storage;
+  if (!target) {
+    return;
+  }
+
+  try {
+    target.setItem(SEEN_UPDATE_VERSION_KEY, formatSemver(parsed));
+  } catch {
+    // Ignore storage quota or privacy-mode failures.
+  }
+}
+
+export function isUpdateUnseen(
+  update: UpdateInfo | null,
+  seenVersion: string | null
+): boolean {
+  if (!update) {
+    return false;
+  }
+
+  const latest = parseSemver(update.latestVersion);
+  if (!latest) {
+    return false;
+  }
+
+  if (seenVersion == null || seenVersion.trim().length === 0) {
+    return true;
+  }
+
+  const seen = parseSemver(seenVersion);
+  if (!seen) {
+    return true;
+  }
+
+  return compareSemver(latest, seen) > 0;
 }
 
 export function parseUpdatePriority(
@@ -280,19 +375,108 @@ export function resolveLatestUpdate(
   return best ? best.info : null;
 }
 
+export function computeRateLimitBackoffMs(
+  headers: Pick<Headers, "get"> | null | undefined,
+  nowMs: number = Date.now()
+): number {
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+
+  const rawReset = headers?.get("x-ratelimit-reset")?.trim();
+  if (rawReset && NUMERIC_IDENTIFIER_REGEX.test(rawReset)) {
+    const resetEpochSec = Number(rawReset);
+    if (Number.isSafeInteger(resetEpochSec) && resetEpochSec > 0) {
+      const deltaMs = resetEpochSec * 1000 - safeNowMs;
+      return Math.min(
+        Math.max(deltaMs, UPDATE_RATE_LIMIT_MIN_MS),
+        UPDATE_RATE_LIMIT_MAX_MS
+      );
+    }
+  }
+
+  const rawRetryAfter = headers?.get("retry-after")?.trim();
+  if (rawRetryAfter && NUMERIC_IDENTIFIER_REGEX.test(rawRetryAfter)) {
+    const retryAfterSec = Number(rawRetryAfter);
+    if (Number.isSafeInteger(retryAfterSec) && retryAfterSec > 0) {
+      return Math.min(
+        Math.max(retryAfterSec * 1000, UPDATE_RATE_LIMIT_MIN_MS),
+        UPDATE_RATE_LIMIT_MAX_MS
+      );
+    }
+  }
+
+  return UPDATE_RATE_LIMIT_FALLBACK_MS;
+}
+
+function normalizeEtag(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function isRateLimitExhausted(
+  headers: Pick<Headers, "get"> | null | undefined
+): boolean {
+  const remaining = headers?.get("x-ratelimit-remaining")?.trim();
+  return remaining === "0";
+}
+
+function resolveCheckOptions(
+  optionsOrFetch?: typeof fetch | CheckForUpdateOptions,
+  timeoutMsArg?: number
+): {
+  etag: string | null;
+  fetchImpl: typeof fetch;
+  timeoutMs: number;
+  nowMs: number;
+} {
+  if (typeof optionsOrFetch === "function") {
+    const timeoutMs =
+      Number.isFinite(timeoutMsArg) && (timeoutMsArg as number) > 0
+        ? (timeoutMsArg as number)
+        : UPDATE_FETCH_TIMEOUT_MS;
+    return {
+      etag: null,
+      fetchImpl: optionsOrFetch,
+      timeoutMs,
+      nowMs: Date.now(),
+    };
+  }
+
+  const opts = optionsOrFetch ?? {};
+  const rawTimeout = opts.timeoutMs ?? timeoutMsArg;
+  const timeoutMs =
+    Number.isFinite(rawTimeout) && (rawTimeout as number) > 0
+      ? (rawTimeout as number)
+      : UPDATE_FETCH_TIMEOUT_MS;
+
+  return {
+    etag: normalizeEtag(opts.etag),
+    fetchImpl: opts.fetchImpl ?? fetch,
+    timeoutMs,
+    nowMs:
+      typeof opts.nowMs === "number" && Number.isFinite(opts.nowMs)
+        ? opts.nowMs
+        : Date.now(),
+  };
+}
+
 export async function checkForUpdateResult(
   currentVersion: string,
-  fetchImpl: typeof fetch = fetch,
-  timeoutMs: number = UPDATE_FETCH_TIMEOUT_MS
+  optionsOrFetch?: typeof fetch | CheckForUpdateOptions,
+  timeoutMs?: number
 ): Promise<UpdateCheckResult> {
   if (!parseSemver(currentVersion)) {
     return { status: "error" };
   }
 
-  const effectiveTimeoutMs =
-    Number.isFinite(timeoutMs) && timeoutMs > 0
-      ? timeoutMs
-      : UPDATE_FETCH_TIMEOUT_MS;
+  const {
+    etag: sentEtag,
+    fetchImpl,
+    timeoutMs: effectiveTimeoutMs,
+    nowMs,
+  } = resolveCheckOptions(optionsOrFetch, timeoutMs);
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
@@ -300,17 +484,56 @@ export async function checkForUpdateResult(
   }, effectiveTimeoutMs);
 
   try {
+    const requestHeaders: Record<string, string> = {
+      Accept: "application/vnd.github+json",
+    };
+    if (sentEtag) {
+      requestHeaders["If-None-Match"] = sentEtag;
+    }
+
     const response = await fetchImpl(GITHUB_RELEASES_API_URL, {
       method: "GET",
-      headers: {
-        Accept: "application/vnd.github+json",
-      },
+      headers: requestHeaders,
       credentials: "omit",
-      cache: "no-store",
+      cache: "no-cache",
       signal: controller.signal,
     });
 
-    if (!response || !response.ok) {
+    if (!response) {
+      return { status: "error" };
+    }
+
+    const responseEtag = normalizeEtag(response.headers?.get("etag"));
+    const exhausted = isRateLimitExhausted(response.headers);
+
+    if (response.status === 304) {
+      const etag = responseEtag ?? sentEtag;
+      if (exhausted) {
+        return {
+          status: "not-modified",
+          etag,
+          retryAfterMs: computeRateLimitBackoffMs(response.headers, nowMs),
+        };
+      }
+      return { status: "not-modified", etag };
+    }
+
+    if (response.status === 403 || response.status === 429) {
+      return {
+        status: "rate-limited",
+        retryAfterMs: computeRateLimitBackoffMs(response.headers, nowMs),
+        etag: responseEtag ?? sentEtag,
+      };
+    }
+
+    if (!response.ok) {
+      if (exhausted) {
+        return {
+          status: "rate-limited",
+          retryAfterMs: computeRateLimitBackoffMs(response.headers, nowMs),
+          etag: responseEtag ?? sentEtag,
+        };
+      }
       return { status: "error" };
     }
 
@@ -319,11 +542,20 @@ export async function checkForUpdateResult(
       return { status: "error" };
     }
 
+    const retryAfterMs = exhausted
+      ? computeRateLimitBackoffMs(response.headers, nowMs)
+      : undefined;
+
     const update = resolveLatestUpdate(currentVersion, payload);
     if (update) {
-      return { status: "update", update };
+      return retryAfterMs !== undefined
+        ? { status: "update", update, etag: responseEtag, retryAfterMs }
+        : { status: "update", update, etag: responseEtag };
     }
-    return { status: "up-to-date" };
+
+    return retryAfterMs !== undefined
+      ? { status: "up-to-date", etag: responseEtag, retryAfterMs }
+      : { status: "up-to-date", etag: responseEtag };
   } catch {
     return { status: "error" };
   } finally {
@@ -356,12 +588,12 @@ export function applyUpdateCheckResult(
 
 export async function checkForUpdate(
   currentVersion: string,
-  fetchImpl: typeof fetch = fetch,
-  timeoutMs: number = UPDATE_FETCH_TIMEOUT_MS
+  optionsOrFetch?: typeof fetch | CheckForUpdateOptions,
+  timeoutMs?: number
 ): Promise<UpdateInfo | null> {
   const result = await checkForUpdateResult(
     currentVersion,
-    fetchImpl,
+    optionsOrFetch,
     timeoutMs
   );
   return result.status === "update" ? result.update : null;
