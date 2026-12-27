@@ -24,6 +24,9 @@ import {
   UPDATE_FOCUS_COOLDOWN_MS,
   applyUpdateCheckResult,
   checkForUpdateResult,
+  isUpdateUnseen,
+  loadSeenUpdateVersion,
+  saveSeenUpdateVersion,
   type UpdateInfo,
 } from "./lib/updates";
 import { HomeView } from "./views/HomeView";
@@ -72,8 +75,13 @@ function MainApp() {
   const [isStopping, setIsStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateInfo | null>(null);
+  const [seenUpdateVersion, setSeenUpdateVersion] = useState<string | null>(() =>
+    loadSeenUpdateVersion()
+  );
   const recorderRef = useRef<ActiveRecorder | null>(null);
   const recordingActiveRef = useRef(false);
+  const etagRef = useRef<string | null>(null);
+  const backoffUntilRef = useRef<number>(0);
 
   useEffect(() => {
     recordingActiveRef.current = recordingStartedAt !== null || isStarting;
@@ -87,11 +95,32 @@ function MainApp() {
 
     const runUpdateCheck = async () => {
       if (!mounted || inFlight || recordingActiveRef.current) return;
+      const now = Date.now();
+      if (now < backoffUntilRef.current) return;
       inFlight = true;
-      lastCheckAt = Date.now();
+      lastCheckAt = now;
       try {
-        const result = await checkForUpdateResult(pkg.version);
+        const result = await checkForUpdateResult(pkg.version, {
+          etag: etagRef.current,
+          nowMs: now,
+        });
         if (!mounted) return;
+        if (result.status === "update" || result.status === "up-to-date") {
+          etagRef.current = result.etag;
+        } else if (result.etag) {
+          etagRef.current = result.etag;
+        }
+        if (result.status === "rate-limited") {
+          backoffUntilRef.current = Date.now() + result.retryAfterMs;
+        } else if (
+          (result.status === "update" ||
+            result.status === "up-to-date" ||
+            result.status === "not-modified") &&
+          typeof result.retryAfterMs === "number" &&
+          result.retryAfterMs > 0
+        ) {
+          backoffUntilRef.current = Date.now() + result.retryAfterMs;
+        }
         setAvailableUpdate((prev) => applyUpdateCheckResult(prev, result));
       } finally {
         inFlight = false;
@@ -109,7 +138,9 @@ function MainApp() {
 
     const handleWindowFocus = () => {
       if (!hasInitialDelayElapsed || recordingActiveRef.current) return;
-      if (Date.now() - lastCheckAt < UPDATE_FOCUS_COOLDOWN_MS) return;
+      const now = Date.now();
+      if (now < backoffUntilRef.current) return;
+      if (now - lastCheckAt < UPDATE_FOCUS_COOLDOWN_MS) return;
       void runUpdateCheck();
     };
 
@@ -124,8 +155,16 @@ function MainApp() {
   }, []);
 
   const handleOpenUpdate = useCallback(() => {
+    if (availableUpdate) {
+      saveSeenUpdateVersion(availableUpdate.latestVersion);
+      setSeenUpdateVersion(availableUpdate.latestVersion);
+    }
     void invoke("open_releases_page", { url: availableUpdate?.url }).catch(() => {});
   }, [availableUpdate]);
+
+  const unseenUpdate = isUpdateUnseen(availableUpdate, seenUpdateVersion)
+    ? availableUpdate
+    : null;
 
   useEffect(() => {
     applySettingsToDocument(settings);
@@ -309,7 +348,7 @@ function MainApp() {
         frameRate={settings.frameRate}
         isStarting={isStarting}
         error={error}
-        availableUpdate={availableUpdate}
+        unseenUpdate={unseenUpdate}
         onStartRecording={handleOpenCapturePicker}
         onOpenSession={setActiveSession}
         onDeleteSession={handleDeleteSession}
