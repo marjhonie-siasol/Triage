@@ -26,11 +26,9 @@ Open **Settings** from the gear button in either the **Home** or **Editor** head
 
 ## Download & Updates
 
-Download the latest standalone Windows installer (`.exe` / `.msi`) from [GitHub Releases](https://github.com/marjhonie-siasol/Triage/releases).
+Download the latest standalone Windows installer for **Triage v1.0.0** (`.exe` or `.msi`) from [GitHub Releases](https://github.com/marjhonie-siasol/Triage/releases).
 
-Triage silently checks public GitHub Releases in the background (sending zero credentials or telemetry, and pausing while recording). When a newer release is available, a quiet coral-red dot appears beside the version in the bottom-left footer (with an `Update recommended` label when a release is marked recommended) — click it to open the GitHub Releases page in your default browser.
-
-> `0.x` Beta builds show **`Triage (Beta)`** in the window title while keeping `Triage` as the installed product name.
+Triage silently checks public GitHub Releases in the background while you are not recording (sending zero credentials or telemetry). The version label in the bottom-left footer (`Triage v1.0.0`) is always clickable to open GitHub Releases in your default browser. When a newer release is available, a quiet coral-red dot appears beside the version (along with an `Update recommended` label when a release is marked recommended); clicking it opens the release page and clears the dot until a newer version ships.
 
 ## Where Recordings Are Saved
 
@@ -57,7 +55,7 @@ npm run tauri dev
 
 ### Dogfooding `Triage (Dev)` Side-by-Side
 
-`npm run tauri dev` automatically applies `src-tauri/tauri.dev.conf.json` so you can run and test **`Triage (Dev)`** side-by-side with an installed **`Triage`** (`Triage (Beta)` during `0.x`) app without colliding on window identity, app data, or recordings:
+`npm run tauri dev` automatically applies `src-tauri/tauri.dev.conf.json` so you can run and test **`Triage (Dev)`** side-by-side with an installed **`Triage`** app without colliding on window identity, app data, or recordings:
 
 - **Dev identity:** Runs as `Triage (Dev)` (`productName: "Triage Dev"`, identifier `com.triage.desktop.dev`).
 - **Isolated recordings:** Debug builds save sessions to `Videos\Triage-Dev\Sessions\` instead of `Videos\Triage\Sessions\`.

@@ -12,7 +12,7 @@ interface HomeViewProps {
   frameRate: FrameRate;
   isStarting: boolean;
   error: string | null;
-  availableUpdate: UpdateInfo | null;
+  unseenUpdate: UpdateInfo | null;
   onStartRecording: () => void;
   onOpenSession: (session: SessionData) => void;
   onDeleteSession: (id: string) => void;
@@ -37,7 +37,7 @@ export function HomeView({
   frameRate,
   isStarting,
   error,
-  availableUpdate,
+  unseenUpdate,
   onStartRecording,
   onOpenSession,
   onDeleteSession,
@@ -172,28 +172,34 @@ export function HomeView({
 
       {/* Quiet Footer */}
       <footer className="min-h-10 px-6 py-2 bg-[var(--bg-canvas)] border-t border-[var(--border-seam)] flex items-center justify-between gap-4 text-xs text-[var(--text-muted)] shrink-0">
-        {availableUpdate ? (
-          <button
-            type="button"
-            onClick={onOpenUpdate}
-            title={formatUpdateTooltip(availableUpdate)}
-            aria-label={formatUpdateTooltip(availableUpdate)}
-            className="group inline-flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
-          >
-            <span className="tabular-nums">Triage v{pkg.version}</span>
+        <button
+          type="button"
+          onClick={onOpenUpdate}
+          title={
+            unseenUpdate
+              ? formatUpdateTooltip(unseenUpdate)
+              : "View Triage releases on GitHub"
+          }
+          aria-label={
+            unseenUpdate
+              ? formatUpdateTooltip(unseenUpdate)
+              : `Triage v${pkg.version} — View releases on GitHub`
+          }
+          className="group inline-flex items-center gap-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
+        >
+          <span className="tabular-nums">Triage v{pkg.version}</span>
+          {unseenUpdate && (
             <span
               aria-hidden="true"
               className="w-1.5 h-1.5 rounded-full bg-[var(--accent-coral)] shrink-0"
             />
-            {availableUpdate.priority === "recommended" && (
-              <span className="text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]">
-                Update recommended
-              </span>
-            )}
-          </button>
-        ) : (
-          <span className="tabular-nums">Triage v{pkg.version}</span>
-        )}
+          )}
+          {unseenUpdate?.priority === "recommended" && (
+            <span className="text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]">
+              Update recommended
+            </span>
+          )}
+        </button>
         <div className="flex items-center gap-4 tabular-nums">
           <span>{recordingResolution}</span>
           <span>{frameRate} fps</span>

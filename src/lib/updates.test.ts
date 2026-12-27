@@ -3,23 +3,31 @@ import assert from "node:assert/strict";
 import {
   GITHUB_RELEASES_API_URL,
   GITHUB_RELEASES_PAGE_URL,
+  SEEN_UPDATE_VERSION_KEY,
   UPDATE_CHECK_INITIAL_DELAY_MS,
   UPDATE_CHECK_INTERVAL_MS,
   UPDATE_FETCH_TIMEOUT_MS,
   UPDATE_FOCUS_COOLDOWN_MS,
+  UPDATE_RATE_LIMIT_FALLBACK_MS,
+  UPDATE_RATE_LIMIT_MAX_MS,
+  UPDATE_RATE_LIMIT_MIN_MS,
   applyUpdateCheckResult,
   checkForUpdate,
   checkForUpdateResult,
   compareSemver,
+  computeRateLimitBackoffMs,
   formatUpdateTooltip,
+  isUpdateUnseen,
+  loadSeenUpdateVersion,
   parseSemver,
   parseUpdatePriority,
   resolveLatestUpdate,
   sanitizeReleaseUrl,
+  saveSeenUpdateVersion,
   type UpdateInfo,
 } from "./updates.ts";
 
-test("exported constants match Sprint 11 contract", () => {
+test("exported constants match v1.0.0 fast standby polling contract", () => {
   assert.equal(
     GITHUB_RELEASES_API_URL,
     "https://api.github.com/repos/marjhonie-siasol/Triage/releases?per_page=10"
@@ -28,10 +36,14 @@ test("exported constants match Sprint 11 contract", () => {
     GITHUB_RELEASES_PAGE_URL,
     "https://github.com/marjhonie-siasol/Triage/releases"
   );
+  assert.equal(SEEN_UPDATE_VERSION_KEY, "triage.updates.seenVersion");
   assert.equal(UPDATE_CHECK_INITIAL_DELAY_MS, 2_000);
-  assert.equal(UPDATE_CHECK_INTERVAL_MS, 30 * 60 * 1000);
-  assert.equal(UPDATE_FOCUS_COOLDOWN_MS, 15 * 60 * 1000);
+  assert.equal(UPDATE_CHECK_INTERVAL_MS, 90_000);
+  assert.equal(UPDATE_FOCUS_COOLDOWN_MS, 60_000);
   assert.equal(UPDATE_FETCH_TIMEOUT_MS, 6_000);
+  assert.equal(UPDATE_RATE_LIMIT_MIN_MS, 60_000);
+  assert.equal(UPDATE_RATE_LIMIT_FALLBACK_MS, 15 * 60 * 1000);
+  assert.equal(UPDATE_RATE_LIMIT_MAX_MS, 60 * 60 * 1000);
 });
 
 test("parseSemver handles v-prefixed, plain, prerelease, and rejects malformed tags", () => {
@@ -65,7 +77,11 @@ test("parseSemver handles v-prefixed, plain, prerelease, and rejects malformed t
     "v0.2.0-",
   ];
   for (const tag of invalid) {
-    assert.equal(parseSemver(tag), null, `expected invalid tag to return null: ${tag}`);
+    assert.equal(
+      parseSemver(tag),
+      null,
+      `expected invalid tag to return null: ${tag}`
+    );
   }
 });
 
@@ -81,6 +97,8 @@ test("compareSemver orders core and prerelease versions accurately", () => {
     "0.2.0",
     "0.10.0",
     "1.0.0",
+    "1.1.0",
+    "1.2.0",
   ].map((v) => {
     const parsed = parseSemver(v);
     assert.ok(parsed, `expected ${v} to parse`);
@@ -100,7 +118,10 @@ test("parseUpdatePriority defaults to optional and recognizes recommended keywor
   assert.equal(parseUpdatePriority(null), "optional");
   assert.equal(parseUpdatePriority(undefined), "optional");
   assert.equal(parseUpdatePriority(""), "optional");
-  assert.equal(parseUpdatePriority("Update type: Optional\n\nMinor tweaks."), "optional");
+  assert.equal(
+    parseUpdatePriority("Update type: Optional\n\nMinor tweaks."),
+    "optional"
+  );
   assert.equal(
     parseUpdatePriority("This release fixes a critical audio bug in plain prose."),
     "optional"
@@ -126,7 +147,9 @@ test("parseUpdatePriority defaults to optional and recognizes recommended keywor
   }
 
   assert.equal(
-    parseUpdatePriority("Update type: Optional\n\nExample:\nUpdate type: Recommended"),
+    parseUpdatePriority(
+      "Update type: Optional\n\nExample:\nUpdate type: Recommended"
+    ),
     "optional"
   );
 });
@@ -143,6 +166,10 @@ test("sanitizeReleaseUrl enforces exact Triage Releases allowlist and falls back
   assert.equal(
     sanitizeReleaseUrl(`${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`),
     `${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`
+  );
+  assert.equal(
+    sanitizeReleaseUrl(`${GITHUB_RELEASES_PAGE_URL}/tag/v1.0.0`),
+    `${GITHUB_RELEASES_PAGE_URL}/tag/v1.0.0`
   );
   assert.equal(
     sanitizeReleaseUrl(`${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0-beta.1`),
@@ -269,50 +296,244 @@ test("resolveLatestUpdate falls back to safe URL on spoofed html_url and tagName
   });
 });
 
-test("checkForUpdate sends unauthenticated omit-credentials request and parses updates cleanly", async () => {
-  let capturedUrl: string | URL | Request | undefined;
-  let capturedInit: RequestInit | undefined;
+test("checkForUpdate sends unauthenticated omit-credentials request, captures ETag, and sends If-None-Match", async () => {
+  const calls: Array<{
+    url: string | URL | Request;
+    init: RequestInit | undefined;
+  }> = [];
 
   const mockFetch: typeof fetch = async (input, init) => {
-    capturedUrl = input;
-    capturedInit = init;
+    calls.push({ url: input, init });
+    const reqHeaders = new Headers(init?.headers);
+    if (reqHeaders.get("if-none-match") === 'W/"etag-v1"') {
+      return new Response(null, {
+        status: 304,
+        headers: { ETag: 'W/"etag-v1"' },
+      });
+    }
+
     return new Response(
       JSON.stringify([
         {
-          tag_name: "v0.2.0",
-          name: "Triage v0.2.0",
+          tag_name: "v1.1.0",
+          name: "Triage v1.1.0",
           body: "Update type: Optional",
-          html_url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`,
+          html_url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.1.0`,
           draft: false,
-          prerelease: true,
+          prerelease: false,
         },
       ]),
-      { status: 200, headers: { "Content-Type": "application/json" } }
+      {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          ETag: 'W/"etag-v1"',
+        },
+      }
     );
   };
 
-  const result = await checkForUpdateResult("0.1.0", mockFetch);
-  assert.equal(result.status, "update");
-  if (result.status === "update") {
-    assert.equal(result.update.latestVersion, "0.2.0");
-    assert.equal(result.update.priority, "optional");
+  // Backwards-compatible positional fetchImpl overload still works
+  const firstResult = await checkForUpdateResult("1.0.0", mockFetch);
+  assert.equal(firstResult.status, "update");
+  assert.equal(firstResult.etag, 'W/"etag-v1"');
+  if (firstResult.status === "update") {
+    assert.equal(firstResult.update.latestVersion, "1.1.0");
+    assert.equal(firstResult.update.priority, "optional");
   }
 
-  assert.equal(capturedUrl, GITHUB_RELEASES_API_URL);
-  assert.equal(capturedInit?.credentials, "omit");
-  assert.equal(capturedInit?.cache, "no-store");
-  assert.ok(capturedInit?.signal instanceof AbortSignal);
+  assert.equal(calls[0].url, GITHUB_RELEASES_API_URL);
+  assert.equal(calls[0].init?.credentials, "omit");
+  assert.equal(calls[0].init?.cache, "no-cache");
+  assert.ok(calls[0].init?.signal instanceof AbortSignal);
 
-  const headers = new Headers(capturedInit?.headers);
-  assert.equal(headers.get("accept"), "application/vnd.github+json");
-  assert.equal(headers.get("authorization"), null);
+  const firstHeaders = new Headers(calls[0].init?.headers);
+  assert.equal(firstHeaders.get("accept"), "application/vnd.github+json");
+  assert.equal(firstHeaders.get("authorization"), null);
+  assert.equal(firstHeaders.get("if-none-match"), null);
 
-  const upToDate = await checkForUpdateResult("0.2.0", mockFetch);
-  assert.deepEqual(upToDate, { status: "up-to-date" });
-  assert.equal(await checkForUpdate("0.2.0", mockFetch), null);
+  // Follow-up conditional check with options object sends If-None-Match and receives 304
+  const secondResult = await checkForUpdateResult("1.0.0", {
+    etag: firstResult.etag,
+    fetchImpl: mockFetch,
+  });
+  assert.deepEqual(secondResult, {
+    status: "not-modified",
+    etag: 'W/"etag-v1"',
+  });
+
+  const secondHeaders = new Headers(calls[1].init?.headers);
+  assert.equal(secondHeaders.get("if-none-match"), 'W/"etag-v1"');
+  assert.equal(secondHeaders.get("authorization"), null);
+
+  // Up-to-date captures ETag too
+  const upToDate = await checkForUpdateResult("1.1.0", mockFetch);
+  assert.deepEqual(upToDate, {
+    status: "up-to-date",
+    etag: 'W/"etag-v1"',
+  });
+  assert.equal(await checkForUpdate("1.1.0", mockFetch), null);
 });
 
-test("checkForUpdate fails silently on network error, timeout abort, HTTP 403/429/500, and bad JSON", async () => {
+test("304 Not Modified falls back to sent ETag if response omits ETag header", async () => {
+  const mockFetch: typeof fetch = async () =>
+    new Response(null, { status: 304 });
+
+  const result = await checkForUpdateResult("1.0.0", {
+    etag: '"abc123"',
+    fetchImpl: mockFetch,
+  });
+
+  assert.deepEqual(result, {
+    status: "not-modified",
+    etag: '"abc123"',
+  });
+});
+
+test("computeRateLimitBackoffMs calculates reset delta, clamps min/max, and falls back to 15 min", () => {
+  const nowMs = 1_700_000_000_000; // epoch sec = 1_700_000_000
+
+  // Exact reset 5 minutes in the future -> 300_000 ms
+  assert.equal(
+    computeRateLimitBackoffMs(
+      new Headers({ "x-ratelimit-reset": String(1_700_000_300) }),
+      nowMs
+    ),
+    300_000
+  );
+
+  // Reset in the past or < 60s -> clamped to 60_000 ms
+  assert.equal(
+    computeRateLimitBackoffMs(
+      new Headers({ "x-ratelimit-reset": String(1_700_000_010) }),
+      nowMs
+    ),
+    UPDATE_RATE_LIMIT_MIN_MS
+  );
+  assert.equal(
+    computeRateLimitBackoffMs(
+      new Headers({ "x-ratelimit-reset": String(1_699_999_000) }),
+      nowMs
+    ),
+    UPDATE_RATE_LIMIT_MIN_MS
+  );
+
+  // Reset far in the future (> 60 min) -> capped at 60 min
+  assert.equal(
+    computeRateLimitBackoffMs(
+      new Headers({ "x-ratelimit-reset": String(1_700_050_000) }),
+      nowMs
+    ),
+    UPDATE_RATE_LIMIT_MAX_MS
+  );
+
+  // Retry-After header when x-ratelimit-reset missing
+  assert.equal(
+    computeRateLimitBackoffMs(new Headers({ "retry-after": "180" }), nowMs),
+    180_000
+  );
+
+  // Missing or malformed headers -> 15 min fallback
+  assert.equal(
+    computeRateLimitBackoffMs(new Headers(), nowMs),
+    UPDATE_RATE_LIMIT_FALLBACK_MS
+  );
+  assert.equal(
+    computeRateLimitBackoffMs(
+      new Headers({ "x-ratelimit-reset": "not-a-number" }),
+      nowMs
+    ),
+    UPDATE_RATE_LIMIT_FALLBACK_MS
+  );
+  assert.equal(
+    computeRateLimitBackoffMs(null, nowMs),
+    UPDATE_RATE_LIMIT_FALLBACK_MS
+  );
+});
+
+test("checkForUpdateResult handles HTTP 403/429 and x-ratelimit-remaining: 0 backoff cleanly", async () => {
+  const nowMs = 1_700_000_000_000;
+  const resetSec = 1_700_000_420; // 420s ahead
+
+  // HTTP 403 with x-ratelimit-reset
+  for (const status of [403, 429]) {
+    const rateLimitedFetch: typeof fetch = async () =>
+      new Response(JSON.stringify({ message: "API rate limit exceeded" }), {
+        status,
+        headers: {
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(resetSec),
+        },
+      });
+
+    const result = await checkForUpdateResult("1.0.0", {
+      etag: '"prev-etag"',
+      fetchImpl: rateLimitedFetch,
+      nowMs,
+    });
+    assert.deepEqual(
+      result,
+      {
+        status: "rate-limited",
+        retryAfterMs: 420_000,
+        etag: '"prev-etag"',
+      },
+      `expected rate-limited status for HTTP ${status}`
+    );
+    assert.equal(await checkForUpdate("1.0.0", rateLimitedFetch), null);
+  }
+
+  // HTTP 403 without x-ratelimit-reset falls back to 15 min
+  const noHeader403Fetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ message: "rate limited" }), { status: 403 });
+  assert.deepEqual(
+    await checkForUpdateResult("1.0.0", {
+      fetchImpl: noHeader403Fetch,
+      nowMs,
+    }),
+    {
+      status: "rate-limited",
+      retryAfterMs: UPDATE_RATE_LIMIT_FALLBACK_MS,
+      etag: null,
+    }
+  );
+
+  // HTTP 200 with x-ratelimit-remaining: 0 preserves update result AND attaches retryAfterMs
+  const lastAllowedFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify([
+        {
+          tag_name: "v1.1.0",
+          name: "Triage v1.1.0",
+          body: "Update type: Optional",
+          html_url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.1.0`,
+          draft: false,
+          prerelease: false,
+        },
+      ]),
+      {
+        status: 200,
+        headers: {
+          ETag: '"fresh-etag"',
+          "x-ratelimit-remaining": "0",
+          "x-ratelimit-reset": String(resetSec),
+        },
+      }
+    );
+
+  const okWithZeroRemaining = await checkForUpdateResult("1.0.0", {
+    fetchImpl: lastAllowedFetch,
+    nowMs,
+  });
+  assert.equal(okWithZeroRemaining.status, "update");
+  if (okWithZeroRemaining.status === "update") {
+    assert.equal(okWithZeroRemaining.update.latestVersion, "1.1.0");
+    assert.equal(okWithZeroRemaining.etag, '"fresh-etag"');
+    assert.equal(okWithZeroRemaining.retryAfterMs, 420_000);
+  }
+});
+
+test("checkForUpdate fails silently on network error, timeout abort, HTTP 500, and bad JSON", async () => {
   // Network rejection
   const failingFetch: typeof fetch = async () => {
     throw new Error("ENOTFOUND");
@@ -322,17 +543,13 @@ test("checkForUpdate fails silently on network error, timeout abort, HTTP 403/42
   });
   assert.equal(await checkForUpdate("0.1.0", failingFetch), null);
 
-  // HTTP 403 rate limit, 429, 500
-  for (const status of [403, 429, 500]) {
-    const statusFetch: typeof fetch = async () =>
-      new Response(JSON.stringify({ message: "error" }), { status });
-    assert.deepEqual(
-      await checkForUpdateResult("0.1.0", statusFetch),
-      { status: "error" },
-      `expected error status for HTTP ${status}`
-    );
-    assert.equal(await checkForUpdate("0.1.0", statusFetch), null);
-  }
+  // HTTP 500
+  const status500Fetch: typeof fetch = async () =>
+    new Response(JSON.stringify({ message: "error" }), { status: 500 });
+  assert.deepEqual(await checkForUpdateResult("0.1.0", status500Fetch), {
+    status: "error",
+  });
+  assert.equal(await checkForUpdate("0.1.0", status500Fetch), null);
 
   // Malformed JSON
   const badJsonFetch: typeof fetch = async () =>
@@ -375,6 +592,82 @@ test("checkForUpdate fails silently on network error, timeout abort, HTTP 403/42
   assert.equal(called, false);
 });
 
+test("loadSeenUpdateVersion and saveSeenUpdateVersion persist normalized semver defensively", () => {
+  const backing = new Map<string, string>();
+  const memoryStorage = {
+    getItem: (key: string) => backing.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      backing.set(key, value);
+    },
+  };
+
+  assert.equal(loadSeenUpdateVersion(memoryStorage), null);
+  assert.equal(loadSeenUpdateVersion(null), null);
+
+  // Saves normalized version (strips leading v)
+  saveSeenUpdateVersion("v1.1.0", memoryStorage);
+  assert.equal(backing.get(SEEN_UPDATE_VERSION_KEY), "1.1.0");
+  assert.equal(loadSeenUpdateVersion(memoryStorage), "1.1.0");
+
+  // Rejects invalid version without overwriting valid state
+  saveSeenUpdateVersion("not-a-semver", memoryStorage);
+  assert.equal(loadSeenUpdateVersion(memoryStorage), "1.1.0");
+
+  // Corrupt stored value returns null safely
+  backing.set(SEEN_UPDATE_VERSION_KEY, "corrupt!!!");
+  assert.equal(loadSeenUpdateVersion(memoryStorage), null);
+
+  // Throwing storage fails silently
+  const throwingStorage = {
+    getItem: () => {
+      throw new Error("SecurityError");
+    },
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+  };
+  assert.equal(loadSeenUpdateVersion(throwingStorage), null);
+  assert.doesNotThrow(() => saveSeenUpdateVersion("1.2.0", throwingStorage));
+  assert.doesNotThrow(() => saveSeenUpdateVersion("1.2.0", null));
+});
+
+test("isUpdateUnseen dismisses clicked version and reappears when a newer version ships", () => {
+  const v110: UpdateInfo = {
+    currentVersion: "1.0.0",
+    latestVersion: "1.1.0",
+    tagName: "v1.1.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.1.0`,
+    priority: "optional",
+    isPrerelease: false,
+    title: "Triage v1.1.0",
+  };
+  const v120: UpdateInfo = {
+    ...v110,
+    latestVersion: "1.2.0",
+    tagName: "v1.2.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.2.0`,
+    priority: "recommended",
+    title: "Triage v1.2.0",
+  };
+
+  // No update -> never unseen
+  assert.equal(isUpdateUnseen(null, null), false);
+  assert.equal(isUpdateUnseen(null, "1.1.0"), false);
+
+  // Unseen before click
+  assert.equal(isUpdateUnseen(v110, null), true);
+  assert.equal(isUpdateUnseen(v110, ""), true);
+  assert.equal(isUpdateUnseen(v110, "invalid"), true);
+
+  // Dismissed after clicking v1.1.0
+  assert.equal(isUpdateUnseen(v110, "1.1.0"), false);
+  assert.equal(isUpdateUnseen(v110, "v1.1.0"), false);
+  assert.equal(isUpdateUnseen(v110, "1.2.0"), false);
+
+  // Reappears automatically when v1.2.0 ships later
+  assert.equal(isUpdateUnseen(v120, "1.1.0"), true);
+});
+
 test("formatUpdateTooltip formats optional and recommended tooltips cleanly", () => {
   const baseUpdate: UpdateInfo = {
     currentVersion: "0.1.0",
@@ -400,35 +693,59 @@ test("formatUpdateTooltip formats optional and recommended tooltips cleanly", ()
   );
 });
 
-test("applyUpdateCheckResult updates on new release, clears on up-to-date, and preserves state on error", () => {
+test("applyUpdateCheckResult updates on new release, clears on up-to-date, and preserves state on 304/rate-limit/error", () => {
   const existingUpdate: UpdateInfo = {
-    currentVersion: "0.1.0",
-    latestVersion: "0.2.0",
-    tagName: "v0.2.0",
-    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.2.0`,
+    currentVersion: "1.0.0",
+    latestVersion: "1.1.0",
+    tagName: "v1.1.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.1.0`,
     priority: "optional",
-    isPrerelease: true,
-    title: "Triage v0.2.0",
+    isPrerelease: false,
+    title: "Triage v1.1.0",
   };
   const newerUpdate: UpdateInfo = {
     ...existingUpdate,
-    latestVersion: "0.3.0",
-    tagName: "v0.3.0",
-    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v0.3.0`,
+    latestVersion: "1.2.0",
+    tagName: "v1.2.0",
+    url: `${GITHUB_RELEASES_PAGE_URL}/tag/v1.2.0`,
     priority: "recommended",
-    title: "Triage v0.3.0",
+    title: "Triage v1.2.0",
   };
 
   assert.deepEqual(
-    applyUpdateCheckResult(null, { status: "update", update: existingUpdate }),
+    applyUpdateCheckResult(null, {
+      status: "update",
+      update: existingUpdate,
+      etag: '"e1"',
+    }),
     existingUpdate
   );
   assert.deepEqual(
     applyUpdateCheckResult(existingUpdate, {
       status: "update",
       update: newerUpdate,
+      etag: '"e2"',
     }),
     newerUpdate
+  );
+  assert.deepEqual(
+    applyUpdateCheckResult(existingUpdate, {
+      status: "not-modified",
+      etag: '"e1"',
+    }),
+    existingUpdate
+  );
+  assert.equal(
+    applyUpdateCheckResult(null, { status: "not-modified", etag: '"e1"' }),
+    null
+  );
+  assert.deepEqual(
+    applyUpdateCheckResult(existingUpdate, {
+      status: "rate-limited",
+      retryAfterMs: 300_000,
+      etag: '"e1"',
+    }),
+    existingUpdate
   );
   assert.deepEqual(
     applyUpdateCheckResult(existingUpdate, { status: "error" }),
@@ -436,7 +753,10 @@ test("applyUpdateCheckResult updates on new release, clears on up-to-date, and p
   );
   assert.equal(applyUpdateCheckResult(null, { status: "error" }), null);
   assert.equal(
-    applyUpdateCheckResult(existingUpdate, { status: "up-to-date" }),
+    applyUpdateCheckResult(existingUpdate, {
+      status: "up-to-date",
+      etag: '"e3"',
+    }),
     null
   );
 });

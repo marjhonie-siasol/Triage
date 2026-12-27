@@ -11,7 +11,7 @@ Triage follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`) 
 ## Window Title Conventions
 
 - **`0.x` Beta builds (`src-tauri/tauri.conf.json`):** Use the main window title `"Triage (Beta)"` throughout the `0.x` Beta cycle while keeping `"productName": "Triage"` and `"identifier": "com.triage.desktop"`.
-- **`1.0.0+` stable builds (`src-tauri/tauri.conf.json`):** Switch the main window title from `"Triage (Beta)"` to `"Triage"` when cutting `v1.0.0`.
+- **`1.0.0+` stable builds (`src-tauri/tauri.conf.json`):** Use the clean main window title `"Triage"` while keeping `"productName": "Triage"` and `"identifier": "com.triage.desktop"`.
 - **Local development (`src-tauri/tauri.dev.conf.json`):** Always keep `"Triage (Dev)"` for `npm run tauri dev` so local dogfooding windows stay clearly separated from installed builds.
 
 ## Cutting a Release (`vX.Y.Z`)
@@ -84,27 +84,47 @@ git push origin vX.Y.Z
 
 ### 6. Write Plain-English Release Notes & Publish GitHub Release
 
-Starting from `v0.2.0`, every GitHub Release note **must** be written in clear, non-technical plain English for everyday users (avoiding internal Rust, Win32, or API implementation jargon):
+Every GitHub Release note **must** follow a clear, open-source plain-English standard written for everyday users (minimal coding jargon, easy to scan at a glance — avoid low-level implementation details such as OS API names, encoding internals, or internal module paths):
 
-1. Begin the release notes with an explicit top line declaring the update priority:
-   - `Update type: Optional` — default for routine improvements and new features (Triage shows a quiet red dot beside the version in the bottom-left footer).
-   - `Update type: Recommended` — use for crucial stability, capture, or security fixes (Triage quietly displays `Update recommended` beside the footer dot without blocking or popping a modal).
-   Triage's silent background update checker reads this line automatically from GitHub Releases.
-2. Follow with short, plain-English **What's New** and **Before → After** highlights describing the user-visible benefit of each change:
+1. Start line 1 with the explicit update notice header, followed by a brief one-line plain-English explanation of whether users should upgrade now or can upgrade at their own pace:
+   - `Update type: Optional` — default for routine features and polish (Triage shows a quiet coral-red dot beside the bottom-left footer version).
+   - `Update type: Recommended` — use for important stability, capture, or security improvements (Triage quietly displays `Update recommended` beside the footer dot without blocking or showing a modal).
+   Triage's silent background update checker reads line 1 automatically from GitHub Releases.
+2. Follow with a clean, structured open-source release notes layout grouped by user workflow (omit any optional subsection such as `## Fixes` if it does not apply to a release):
    ```markdown
    Update type: Optional
+   Existing users can upgrade whenever convenient; no immediate action is required.
+
+   ## Highlights
+   - Concise 1–2 sentence executive summary of what makes this release notable.
 
    ## What's New
-   - Clear, everyday summary of the new feature or improvement.
+   - **Workflow or feature name:** Plain-English description of what users can now do.
 
-   ## Before → After
-   - **Before:** What used to happen or feel slow/confusing.
-   - **After:** How it works better now in plain language.
+   ## Improvements
+   - **Workflow or area:** Clear, informative summary of how an existing experience improved.
+
+   ## Fixes
+   - **Workflow or area:** Plain-English description of the issue that was resolved.
+
+   ## Upgrading
+   Download and run the installer below to update in place. Your existing recordings and settings stay intact.
+
+   ## Downloads (Windows x64)
+   - `Triage_X.Y.Z_x64-setup.exe` — Recommended Windows installer (NSIS)
+   - `Triage_X.Y.Z_x64_en-US.msi` — Windows Installer package (MSI)
+   - `SHA256SUMS.txt` — SHA-256 checksums to verify installer integrity
+
+   ## Full Changelog
+   https://github.com/marjhonie-siasol/Triage/compare/vPREV...vX.Y.Z
    ```
 3. Generate `SHA256SUMS.txt` containing `<lowercase-sha256>  <filename>` entries for each installer file (filenames only — never include local directory paths).
-4. Publish the GitHub Release attaching the Windows installer artifact(s) and `SHA256SUMS.txt` (pass `--prerelease` for `0.x` Beta releases):
+4. Publish the GitHub Release attaching the Windows installer artifact(s) and `SHA256SUMS.txt`:
+   - Pass **`--latest`** for `1.0.0+` stable production releases so GitHub marks the release as Latest.
+   - Pass **`--prerelease`** only for `0.x` Beta builds or explicit pre-releases (e.g., `-rc.1`).
    ```bash
    gh release create vX.Y.Z \
+     --latest \
      --title "Triage vX.Y.Z" \
      --notes-file release-notes.md \
      <installer-files...> SHA256SUMS.txt

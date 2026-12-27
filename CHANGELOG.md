@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATC
 
 <!-- Upcoming changes targeting dev go here. -->
 
+## [1.0.0] - 2026-12-27
+
+First stable production release of **Triage**.
+
+### Added
+- **Always-clickable version footer & seen-update dismissal:** Made the bottom-left footer version (`Triage v1.0.0`) in `HomeView` always clickable to open GitHub Releases in the default browser. Clicking the footer while an update indicator is active remembers that release version as seen (`triage.updates.seenVersion`), clearing the coral-red dot until a newer version ships.
+
+### Changed
+- **Stable `v1.0.0` graduation:** Graduated Triage from Beta to stable `v1.0.0`, updating the production main window title in `src-tauri/tauri.conf.json` from `Triage (Beta)` to `Triage` (while keeping `Triage (Dev)` for local development) and synchronizing `1.0.0` across all manifests and lockfiles.
+- **Fast ETag-backed background update polling:** Upgraded background update checks in `src/lib/updates.ts` to ~90s standby polling and a 60s window-focus cooldown (paused while recording), backed by conditional `ETag` / `If-None-Match` requests (`304 Not Modified`) and automatic rate-limit backoff while sending zero credentials or telemetry.
+- **Refined open-source release notes standard:** Updated `docs/RELEASING.md` to establish a crisp, plain-English open-source release notes format (`Update type`, `Highlights`, workflow-grouped `What's New` / `Improvements` / `Fixes`, `Upgrading`, `Downloads (Windows x64)`, and `Full Changelog`) and full `--latest` stable release publishing guidance.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
@@ -41,6 +53,7 @@ Initial Beta release of **Triage** — a local QA screen recorder and timeline f
 - **Prompt Ready modal & clipboard copy:** Added `PromptReadyModal` and `buildPlainPrompt` to preview and copy a structured, zero-Markdown plain-text prompt (recording path, duration, timestamp/`ffmpeg` inspection guidance, and chronologically sorted `[start – end]` feedback notes) ready to paste into Claude Code, Antigravity, or Codex.
 - **Versioning, contributor standards & test coverage:** Added synchronized SemVer tracking (`VERSION`, `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, and `HomeView` footer), MIT `LICENSE`, `CONTRIBUTING.md`, `docs/RELEASING.md`, GitHub issue/PR templates, `CODEOWNERS`, and TypeScript + Rust unit test suites.
 
-[Unreleased]: https://github.com/marjhonie-siasol/Triage/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/marjhonie-siasol/Triage/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/marjhonie-siasol/Triage/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/marjhonie-siasol/Triage/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/marjhonie-siasol/Triage/releases/tag/v0.1.0

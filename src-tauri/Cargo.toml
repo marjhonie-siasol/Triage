@@ -1,6 +1,6 @@
 [package]
 name = "triage"
-version = "0.2.0"
+version = "1.0.0"
 description = "Local QA screen recorder and timeline feedback tool for AI coding agents"
 edition = "2021"
 

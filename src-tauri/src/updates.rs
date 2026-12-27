@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn tauri_configs_have_expected_beta_and_dev_window_titles() {
+    fn tauri_configs_have_expected_stable_and_dev_window_titles() {
         let canonical_version = include_str!("../../VERSION").trim();
         assert!(
             !canonical_version.is_empty(),
@@ -274,7 +274,7 @@ mod tests {
             .iter()
             .find(|w| w["label"] == "main")
             .expect("tauri.conf.json should define main window");
-        assert_eq!(prod_main["title"], "Triage (Beta)");
+        assert_eq!(prod_main["title"], "Triage");
 
         let dev_conf: serde_json::Value =
             serde_json::from_str(include_str!("../tauri.dev.conf.json"))
